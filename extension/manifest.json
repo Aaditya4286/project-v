@@ -1,0 +1,30 @@
+{
+  "manifest_version": 3,
+  "name": "Project V - AI Shopping Co-Pilot",
+  "version": "1.0",
+  "description": "Scrapes product details and uses AI to analyze trust, pricing, and quality.",
+  "permissions": [
+    "activeTab",
+    "storage"
+  ],
+  "host_permissions": [
+    "http://localhost:8000/*",
+    "<all_urls>"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "<all_urls>"
+      ],
+      "js": ["content.js"],
+      "css": ["styles.css"]
+    }
+  ],
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Project V"
+  }
+}

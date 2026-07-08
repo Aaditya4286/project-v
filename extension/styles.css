@@ -1,0 +1,468 @@
+/* Custom Styling for Project V Extension & Injected Cards */
+
+/* Root Variables for Sleek Dark Theme */
+:root {
+  --bg-main: #0d0f14;
+  --bg-card: #151821;
+  --bg-input: #1b1f2b;
+  --text-primary: #f3f4f6;
+  --text-secondary: #9ca3af;
+  --accent-primary: #8b5cf6;
+  --accent-gradient: linear-gradient(135deg, #a78bfa 0%, #8b5cf6 50%, #6d28d9 100%);
+  --success: #10b981;
+  --warning: #f59e0b;
+  --danger: #ef4444;
+  --border-color: rgba(255, 255, 255, 0.08);
+  --border-hover: rgba(139, 92, 246, 0.4);
+}
+
+/* Extension Popup Body */
+body {
+  margin: 0;
+  padding: 0;
+  width: 360px;
+  background-color: var(--bg-main);
+  color: var(--text-primary);
+  font-family: 'Outfit', sans-serif;
+  overflow-x: hidden;
+}
+
+.popup-container {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+}
+
+/* Header */
+.header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 16px 20px;
+  border-bottom: 1px solid var(--border-color);
+  background-color: rgba(21, 24, 33, 0.6);
+  backdrop-filter: blur(8px);
+}
+
+.logo {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.logo span.gradient-text {
+  font-size: 20px;
+  font-weight: 700;
+  background: var(--accent-gradient);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  letter-spacing: -0.5px;
+}
+
+.badge {
+  font-size: 10px;
+  background-color: rgba(139, 92, 246, 0.2);
+  color: #c084fc;
+  padding: 2px 6px;
+  border-radius: 9999px;
+  border: 1px solid rgba(139, 92, 246, 0.3);
+  font-weight: 600;
+}
+
+.status-indicator {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  display: inline-block;
+  box-shadow: 0 0 8px currentColor;
+  transition: all 0.3s ease;
+}
+
+.dot.online {
+  background-color: var(--success);
+  color: var(--success);
+}
+
+.dot.offline {
+  background-color: var(--danger);
+  color: var(--danger);
+}
+
+.status-text {
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+/* Content Area */
+.content {
+  padding: 20px;
+}
+
+.description {
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+  margin-top: 0;
+  margin-bottom: 20px;
+}
+
+/* Buttons */
+.primary-btn {
+  width: 100%;
+  background: var(--accent-gradient);
+  color: white;
+  border: none;
+  padding: 12px;
+  font-size: 14px;
+  font-weight: 600;
+  border-radius: 8px;
+  cursor: pointer;
+  box-shadow: 0 4px 12px rgba(139, 92, 246, 0.3);
+  transition: all 0.2s ease;
+}
+
+.primary-btn:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 6px 16px rgba(139, 92, 246, 0.4);
+}
+
+.primary-btn:active {
+  transform: translateY(1px);
+}
+
+.primary-btn:disabled {
+  background: var(--bg-card);
+  color: var(--text-secondary);
+  box-shadow: none;
+  cursor: not-allowed;
+  border: 1px solid var(--border-color);
+}
+
+/* Results Panel */
+.results-panel {
+  margin-top: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  animation: fadeIn 0.4s ease-out;
+}
+
+.hidden {
+  display: none !important;
+}
+
+/* Score Circle layout */
+.score-container {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  background-color: var(--bg-card);
+  padding: 16px;
+  border-radius: 12px;
+  border: 1px solid var(--border-color);
+}
+
+.score-circle {
+  position: relative;
+  width: 70px;
+  height: 70px;
+  border-radius: 50%;
+  background: radial-gradient(circle, var(--bg-card) 60%, transparent 61%), var(--accent-gradient);
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  box-shadow: 0 0 15px rgba(139, 92, 246, 0.2);
+}
+
+#score-value {
+  font-size: 22px;
+  font-weight: 700;
+  color: var(--text-primary);
+  line-height: 1;
+}
+
+.score-label {
+  font-size: 9px;
+  color: var(--text-secondary);
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+
+.verdict-container {
+  display: flex;
+  flex-direction: column;
+}
+
+.verdict-title {
+  font-size: 11px;
+  color: var(--text-secondary);
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+
+.verdict-text {
+  font-size: 18px;
+  font-weight: 600;
+  margin-top: 4px;
+}
+
+.text-success { color: var(--success); }
+.text-warning { color: var(--warning); }
+.text-danger { color: var(--danger); }
+.text-neutral { color: var(--text-secondary); }
+
+/* Summary & Details Card */
+.summary-card, .details-grid, .warnings-card {
+  background-color: var(--bg-card);
+  padding: 16px;
+  border-radius: 12px;
+  border: 1px solid var(--border-color);
+}
+
+.summary-card h4, .details-grid h5, .warnings-card h5 {
+  margin: 0 0 8px 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.summary-card p {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+.details-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+}
+
+.details-grid h5 {
+  margin-bottom: 10px;
+}
+
+.pros-column h5 { color: var(--success); }
+.cons-column h5 { color: var(--danger); }
+
+.details-grid ul, .warnings-card ul {
+  margin: 0;
+  padding-left: 14px;
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--text-secondary);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.warnings-card {
+  border-color: rgba(239, 68, 68, 0.3);
+  background-color: rgba(239, 68, 68, 0.05);
+}
+
+.warnings-card h5 {
+  color: #f87171;
+}
+
+.warnings-card ul {
+  color: #fca5a5;
+}
+
+/* Error Panel */
+.error-panel {
+  margin-top: 20px;
+  padding: 12px;
+  border-radius: 8px;
+  background-color: rgba(239, 68, 68, 0.1);
+  border: 1px solid rgba(239, 68, 68, 0.3);
+  color: var(--danger);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+/* Footer */
+.footer {
+  padding: 14px 20px;
+  text-align: center;
+  border-top: 1px solid var(--border-color);
+  font-size: 10px;
+  color: var(--text-secondary);
+  background-color: rgba(13, 15, 20, 0.8);
+}
+
+/* --- INJECTED WEB CARD STYLING --- */
+/* High priority rules to isolate injected card style from host site styles */
+.vishwa-ai-card-injected {
+  all: initial !important;
+  font-family: 'Outfit', sans-serif !important;
+  position: fixed !important;
+  top: 80px !important;
+  right: 20px !important;
+  width: 320px !important;
+  background-color: #0d0f14 !important;
+  border: 1px solid rgba(255, 255, 255, 0.12) !important;
+  border-radius: 16px !important;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5), 0 0 20px rgba(139, 92, 246, 0.15) !important;
+  color: #f3f4f6 !important;
+  z-index: 2147483647 !important; /* Top of page */
+  box-sizing: border-box !important;
+  overflow: hidden !important;
+  transition: opacity 0.3s ease, transform 0.3s ease !important;
+  opacity: 0;
+  transform: translateY(-10px);
+}
+
+.vishwa-ai-card-injected.visible {
+  opacity: 1 !important;
+  transform: translateY(0) !important;
+}
+
+.vishwa-ai-header {
+  display: flex !important;
+  justify-content: space-between !important;
+  align-items: center !important;
+  background-color: rgba(21, 24, 33, 0.8) !important;
+  padding: 12px 16px !important;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08) !important;
+}
+
+.vishwa-ai-logo-text {
+  font-size: 16px !important;
+  font-weight: 700 !important;
+  background: linear-gradient(135deg, #a78bfa 0%, #8b5cf6 50%, #6d28d9 100%) !important;
+  -webkit-background-clip: text !important;
+  -webkit-text-fill-color: transparent !important;
+}
+
+.vishwa-ai-close-btn {
+  background: none !important;
+  border: none !important;
+  color: #9ca3af !important;
+  font-size: 18px !important;
+  cursor: pointer !important;
+  line-height: 1 !important;
+  padding: 0 !important;
+}
+
+.vishwa-ai-close-btn:hover {
+  color: #f3f4f6 !important;
+}
+
+.vishwa-ai-body {
+  padding: 16px !important;
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 12px !important;
+}
+
+.vishwa-ai-main-score {
+  display: flex !important;
+  align-items: center !important;
+  gap: 16px !important;
+  background-color: #151821 !important;
+  padding: 12px !important;
+  border-radius: 10px !important;
+  border: 1px solid rgba(255, 255, 255, 0.06) !important;
+}
+
+.vishwa-ai-score-ring {
+  width: 50px !important;
+  height: 50px !important;
+  border-radius: 50% !important;
+  border: 3px solid #8b5cf6 !important;
+  display: flex !important;
+  justify-content: center !important;
+  align-items: center !important;
+  font-size: 16px !important;
+  font-weight: 700 !important;
+  box-shadow: 0 0 10px rgba(139, 92, 246, 0.3) !important;
+}
+
+.vishwa-ai-verdict-wrap {
+  display: flex !important;
+  flex-direction: column !important;
+}
+
+.vishwa-ai-verdict-lbl {
+  font-size: 10px !important;
+  color: #9ca3af !important;
+  text-transform: uppercase !important;
+}
+
+.vishwa-ai-verdict-val {
+  font-size: 15px !important;
+  font-weight: 600 !important;
+  margin-top: 2px !important;
+}
+
+.vishwa-ai-summary {
+  font-size: 12px !important;
+  line-height: 1.4 !important;
+  color: #d1d5db !important;
+  margin: 0 !important;
+}
+
+.vishwa-ai-proscons {
+  display: grid !important;
+  grid-template-columns: 1fr 1fr !important;
+  gap: 12px !important;
+  font-size: 11px !important;
+}
+
+.vishwa-ai-pros h5 {
+  color: #10b981 !important;
+  margin: 0 0 4px 0 !important;
+  font-size: 11px !important;
+}
+
+.vishwa-ai-cons h5 {
+  color: #ef4444 !important;
+  margin: 0 0 4px 0 !important;
+  font-size: 11px !important;
+}
+
+.vishwa-ai-list {
+  margin: 0 !important;
+  padding-left: 12px !important;
+  color: #9ca3af !important;
+  list-style-type: disc !important;
+}
+
+.vishwa-ai-list li {
+  margin-bottom: 4px !important;
+}
+
+.vishwa-ai-warnings {
+  background-color: rgba(239, 68, 68, 0.08) !important;
+  border: 1px solid rgba(239, 68, 68, 0.25) !important;
+  padding: 10px !important;
+  border-radius: 8px !important;
+  font-size: 10px !important;
+}
+
+.vishwa-ai-warnings h5 {
+  color: #f87171 !important;
+  margin: 0 0 4px 0 !important;
+  font-size: 10px !important;
+}
+
+.vishwa-ai-warnings ul {
+  margin: 0 !important;
+  padding-left: 12px !important;
+  color: #fca5a5 !important;
+}
+
+/* Animations */
+@keyframes fadeIn {
+  from { opacity: 0; transform: translateY(5px); }
+  to { opacity: 1; transform: translateY(0); }
+}

@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Project V - AI Co-Pilot</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="popup-container">
+    <div class="header">
+      <div class="logo">
+        <span class="gradient-text">Project V</span>
+        <span class="badge">MVP</span>
+      </div>
+      <div class="status-indicator">
+        <span class="dot offline" id="backend-status-dot"></span>
+        <span class="status-text" id="backend-status-text">Backend Offline</span>
+      </div>
+    </div>
+
+    <div class="content">
+      <p class="description">Your AI-powered e-commerce assistant. Detects scams, checks price fairness, and lists direct pros & cons.</p>
+      
+      <div class="action-section">
+        <button id="analyze-btn" class="primary-btn">Analyze Current Page</button>
+      </div>
+
+      <div id="results-panel" class="results-panel hidden">
+        <div class="score-container">
+          <div class="score-circle">
+            <span id="score-value">--</span>
+            <span class="score-label">Score</span>
+          </div>
+          <div class="verdict-container">
+            <span class="verdict-title">Verdict</span>
+            <span id="verdict-value" class="verdict-text text-neutral">Waiting...</span>
+          </div>
+        </div>
+
+        <div class="summary-card">
+          <h4>AI Analysis Summary</h4>
+          <p id="summary-text">Click the button to run the AI engine on this product.</p>
+        </div>
+
+        <div class="details-grid">
+          <div class="pros-column">
+            <h5>Pros</h5>
+            <ul id="pros-list"></ul>
+          </div>
+          <div class="cons-column">
+            <h5>Cons</h5>
+            <ul id="cons-list"></ul>
+          </div>
+        </div>
+
+        <div id="warnings-container" class="warnings-card hidden">
+          <h5>⚠️ Critical Warnings</h5>
+          <ul id="warnings-list"></ul>
+        </div>
+      </div>
+      
+      <div id="error-panel" class="error-panel hidden">
+        <p id="error-message"></p>
+      </div>
+    </div>
+
+    <div class="footer">
+      <span>Vishwa AI Project V &copy; 2026</span>
+    </div>
+  </div>
+  <script src="popup.js"></script>
+</body>
+</html>
