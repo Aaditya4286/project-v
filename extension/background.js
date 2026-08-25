@@ -1,6 +1,7 @@
 // Background Service Worker for Vishwa AI (Project V)
 
 const DEFAULT_CANDIDATE_URLS = [
+  "https://vishwa-ai-backend.onrender.com",
   "http://localhost:8000",
   "http://127.0.0.1:8000"
 ];
