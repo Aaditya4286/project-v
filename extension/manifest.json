@@ -3,7 +3,7 @@
   "name": "Vishwa AI - AI Shopping Co-Pilot",
   "short_name": "Vishwa AI",
   "version": "1.0.0",
-  "description": "Real-time AI shopping protector that evaluates merchant legitimacy, review authenticity, and price fairness across e-commerce stores.",
+  "description": "AI shopping co-pilot that evaluates seller legitimacy, review authenticity, and price fairness across e-commerce stores.",
   "icons": {
     "16": "icons/icon16.png",
     "32": "icons/icon32.png",
