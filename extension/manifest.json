@@ -17,11 +17,7 @@
     "scripting"
   ],
   "host_permissions": [
-    "https://vishwa-ai-backend.onrender.com/*",
-    "http://localhost:8000/*",
-    "http://127.0.0.1:8000/*",
-    "https://*/*",
-    "<all_urls>"
+    "https://vishwa-ai-backend.onrender.com/*"
   ],
   "background": {
     "service_worker": "background.js"
@@ -29,7 +25,18 @@
   "content_scripts": [
     {
       "matches": [
-        "<all_urls>"
+        "*://*.amazon.in/*",
+        "*://*.amazon.com/*",
+        "*://*.flipkart.com/*",
+        "*://*.myntra.com/*",
+        "*://*.ajio.com/*",
+        "*://*.bewakoof.com/*",
+        "*://*.nykaa.com/*",
+        "*://*.nykaafashion.com/*",
+        "*://*.meesho.com/*",
+        "*://*.tatacliq.com/*",
+        "*://*.croma.com/*",
+        "*://*.boat-lifestyle.com/*"
       ],
       "js": ["content.js"],
       "css": ["styles.css"]
