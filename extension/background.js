@@ -1,9 +1,8 @@
-// Background worker to relay API calls to the local FastAPI backend
-// This bypasses CORS/CSP limits imposed on content scripts inside host pages.
+const API_BASE_URL = "http://localhost:8000"; // Replace with your production server URL, e.g. "https://vishwa-ai.onrender.com"
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message.action === "check_backend_status") {
-    fetch("http://localhost:8000/")
+    fetch(`${API_BASE_URL}/`)
       .then(response => response.json())
       .then(data => {
         sendResponse({ online: true, data });
@@ -15,7 +14,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
 
   if (message.action === "analyze_product") {
-    const backendUrl = "http://localhost:8000/api/analyze-product";
+    const backendUrl = `${API_BASE_URL}/api/analyze-product`;
     
     fetch(backendUrl, {
       method: "POST",

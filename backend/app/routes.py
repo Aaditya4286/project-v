@@ -12,7 +12,8 @@ async def analyze_product(request: ProductAnalysisRequest):
             price=request.price,
             rating=request.rating,
             seller=request.seller,
-            url=request.url
+            url=request.url,
+            reviews=request.reviews
         )
         return response
     except Exception as e:

@@ -3,18 +3,19 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Project V - AI Co-Pilot</title>
+  <title>Vishwa AI - Buying Confidence Engine</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="popup.css">
 </head>
 <body>
   <div class="popup-container">
     <div class="header">
       <div class="logo">
-        <span class="gradient-text">Project V</span>
-        <span class="badge">MVP</span>
+        <span class="gradient-text">Vishwa AI</span>
+        <span class="badge">Engine</span>
       </div>
       <div class="status-indicator">
         <span class="dot offline" id="backend-status-dot"></span>
@@ -23,44 +24,98 @@
     </div>
 
     <div class="content">
-      <p class="description">Your AI-powered e-commerce assistant. Detects scams, checks price fairness, and lists direct pros & cons.</p>
+      <p class="description">Your objective, non-fear-based shopping assistant. Evaluates merchants, price fluctuations, and review trust.</p>
       
       <div class="action-section">
-        <button id="analyze-btn" class="primary-btn">Analyze Current Page</button>
+        <button id="analyze-btn" class="primary-btn">Scan Current Page</button>
       </div>
 
       <div id="results-panel" class="results-panel hidden">
-        <div class="score-container">
-          <div class="score-circle">
-            <span id="score-value">--</span>
-            <span class="score-label">Score</span>
+        
+        <!-- Instant Verdict Header -->
+        <div id="instant-verdict-card" style="display: flex; align-items: center; gap: 14px; background-color: var(--bg-card); border: 1px solid var(--border-color); padding: 12px 14px; border-radius: 12px; margin-bottom: 4px; box-shadow: 0 4px 15px rgba(0, 0, 0, 0.2);">
+          <!-- Glowing circular score ring -->
+          <div id="score-circle-badge" style="width: 44px; height: 44px; border-radius: 50%; border: 3px solid var(--success); display: flex; justify-content: center; align-items: center; font-size: 15px; font-weight: 700; color: #ffffff; box-shadow: 0 0 10px rgba(16, 185, 129, 0.3); flex-shrink: 0;">
+            --
           </div>
-          <div class="verdict-container">
-            <span class="verdict-title">Verdict</span>
-            <span id="verdict-value" class="verdict-text text-neutral">Waiting...</span>
+          <!-- Verdict text and recommendation badge -->
+          <div style="display: flex; flex-direction: column; gap: 3px; flex-grow: 1;">
+            <span id="action-badge-text" style="font-size: 8px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.8px; color: var(--success); background-color: rgba(16, 185, 129, 0.1); padding: 2px 6px; border-radius: 4px; border: 1px solid rgba(16, 185, 129, 0.2); width: fit-content;">
+              --
+            </span>
+            <span id="trust-level-title" style="font-size: 13px; font-weight: 700; color: #ffffff; line-height: 1.2;">
+              --
+            </span>
           </div>
         </div>
 
+        <!-- Quick Summary Sub-bar -->
+        <div id="trust-explanation-card" class="vishwa-ai-metric-item" style="padding: 10px 12px; margin: 0; border-radius: 8px;">
+          <p id="trust-explanation" style="margin: 0; font-size: 10px; font-weight: 500; line-height: 1.3; color: inherit;"></p>
+        </div>
+
+        <!-- Scan Reasoning (Explainability) & Confidence -->
+        <div class="explainability-card" style="background-color: rgba(139, 92, 246, 0.05); border: 1px solid rgba(139, 92, 246, 0.22); border-left: 4px solid #a78bfa; padding: 12px; border-radius: 8px; font-size: 11px; line-height: 1.4; color: #e5e7eb; box-shadow: 0 4px 12px rgba(139, 92, 246, 0.05);">
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
+            <h5 style="margin: 0; color: #c084fc; font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px;">Why this Verdict?</h5>
+            <span id="confidence-value" style="font-weight: 600; color: #a78bfa; font-size: 10px;">--% Confidence</span>
+          </div>
+          <p id="explainability-text" style="margin: 0; font-size: 10px; color: #e5e7eb; line-height: 1.4;">Analyzing parameters...</p>
+        </div>
+
+        <!-- Collapsible Scan Metrics -->
+        <div class="vishwa-ai-metrics-container">
+          
+          <!-- Seller Trust -->
+          <div class="vishwa-ai-metric-item">
+            <div class="vishwa-ai-metric-header">
+              <span class="vishwa-ai-metric-title">🛡️ Seller Trust</span>
+              <span id="seller-trust-status" class="vishwa-ai-pill-badge vishwa-ai-pill-brand-unknown">Loading</span>
+            </div>
+            <p id="seller-trust-details" class="vishwa-ai-metric-desc">Seller details...</p>
+          </div>
+
+          <!-- Price Intelligence -->
+          <div class="vishwa-ai-metric-item">
+            <div class="vishwa-ai-metric-header">
+              <span class="vishwa-ai-metric-title">💰 Price Insight</span>
+              <span id="price-rating-value" class="vishwa-ai-pill-badge vishwa-ai-pill-price-fair">Loading</span>
+            </div>
+            <p id="price-insight-explanation" class="vishwa-ai-metric-desc">Price analysis...</p>
+          </div>
+
+          <!-- Review Authenticity -->
+          <div class="vishwa-ai-metric-item">
+            <div class="vishwa-ai-metric-header">
+              <span class="vishwa-ai-metric-title">⭐ Review Analysis</span>
+              <span id="review-authenticity-badge" class="vishwa-ai-pill-badge vishwa-ai-pill-trust-none">Loading</span>
+            </div>
+            <p id="review-analysis-explanation" class="vishwa-ai-metric-desc">Review verification...</p>
+          </div>
+
+          <!-- Community Signals -->
+          <div class="vishwa-ai-metric-item">
+            <div class="vishwa-ai-metric-header">
+              <span class="vishwa-ai-metric-title">👥 Community Signals</span>
+              <span id="community-reports-count" style="font-size: 10px; font-weight: 600; color: var(--text-secondary);">0 flags</span>
+            </div>
+            <p id="community-signals-impact" class="vishwa-ai-metric-desc">No reports logged.</p>
+          </div>
+
+        </div>
+
+        <!-- Summary -->
         <div class="summary-card">
-          <h4>AI Analysis Summary</h4>
-          <p id="summary-text">Click the button to run the AI engine on this product.</p>
+          <h4 style="margin: 0 0 6px 0; font-size: 12px; font-weight: 600;">Scan Summary</h4>
+          <p id="summary-text" style="font-size: 11px; line-height: 1.4; color: var(--text-secondary);">Summary details...</p>
         </div>
 
-        <div class="details-grid">
-          <div class="pros-column">
-            <h5>Pros</h5>
-            <ul id="pros-list"></ul>
-          </div>
-          <div class="cons-column">
-            <h5>Cons</h5>
-            <ul id="cons-list"></ul>
-          </div>
+        <!-- Safer Alternatives -->
+        <div id="alternatives-container" class="vishwa-ai-alternative-box hidden">
+          <h4 class="vishwa-ai-alternative-title">💡 Safer Alternative Available</h4>
+          <div id="alternatives-list"></div>
         </div>
 
-        <div id="warnings-container" class="warnings-card hidden">
-          <h5>⚠️ Critical Warnings</h5>
-          <ul id="warnings-list"></ul>
-        </div>
       </div>
       
       <div id="error-panel" class="error-panel hidden">
@@ -69,7 +124,7 @@
     </div>
 
     <div class="footer">
-      <span>Vishwa AI Project V &copy; 2026</span>
+      <span>Vishwa AI &copy; 2026</span>
     </div>
   </div>
   <script src="popup.js"></script>

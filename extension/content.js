@@ -41,7 +41,16 @@ function scrapeAmazon() {
   const seller = document.querySelector("#merchant-info")?.innerText?.trim() || 
                  document.querySelector("#bylineInfo")?.innerText?.trim() || "";
 
-  return { title, price, rating, seller, url: window.location.href };
+  // Scrape top reviews directly visible on the page
+  const reviewElements = document.querySelectorAll("span[data-hook='review-body']");
+  const reviews = [];
+  reviewElements.forEach((el, index) => {
+    if (index < 5 && el.innerText.trim()) {
+      reviews.push(el.innerText.trim());
+    }
+  });
+
+  return { title, price, rating, seller, url: window.location.href, reviews };
 }
 
 function scrapeFlipkart() {
@@ -57,7 +66,16 @@ function scrapeFlipkart() {
 
   const seller = document.querySelector("#sellerName")?.innerText?.trim() || "";
 
-  return { title, price, rating, seller, url: window.location.href };
+  // Scrape top reviews directly visible on the page
+  const reviewElements = document.querySelectorAll("div.t-yD1B, div.qwj9F+");
+  const reviews = [];
+  reviewElements.forEach((el, index) => {
+    if (index < 5 && el.innerText.trim()) {
+      reviews.push(el.innerText.trim());
+    }
+  });
+
+  return { title, price, rating, seller, url: window.location.href, reviews };
 }
 
 // Scans JSON-LD <script> tags for Schema.org Product specifications
@@ -185,7 +203,8 @@ function scrapeGeneric() {
     price: price || "Price not found",
     rating: rating || "No ratings yet",
     seller: seller || "Unknown Seller",
-    url: window.location.href
+    url: window.location.href,
+    reviews: []
   };
 }
 
@@ -230,8 +249,8 @@ function isProductPage() {
   return false;
 }
 
-// Create and show the result side-panel directly on the webpage
-function injectResultCard(data) {
+// Renders the pulsing loader view directly inside the injected sidebar
+function showLoaderInCard() {
   let card = document.querySelector(".vishwa-ai-card-injected");
   if (!card) {
     card = document.createElement("div");
@@ -239,55 +258,251 @@ function injectResultCard(data) {
     document.body.appendChild(card);
   }
 
-  function getVerdictColor(score) {
-    if (score >= 80) return "#10b981"; // Success green
-    if (score >= 50) return "#f59e0b"; // Warning orange
-    return "#ef4444"; // Danger red
+  card.innerHTML = `
+    <div class="vishwa-ai-header">
+      <span class="vishwa-ai-logo-text">Project V Scanner</span>
+      <button class="vishwa-ai-close-btn">&times;</button>
+    </div>
+    <div class="vishwa-ai-scanner-line"></div>
+    <div class="vishwa-ai-body">
+      <div class="vishwa-ai-loader-container">
+        <div class="vishwa-ai-loader-spinner-outer">
+          <div class="vishwa-ai-loader-spinner"></div>
+          <div class="vishwa-ai-loader-scanner-core">🔍</div>
+        </div>
+        <div class="vishwa-ai-loader-text-status" id="vishwa-ai-status-phase">Extracting product data...</div>
+        <div class="vishwa-ai-loader-text-desc">Scanning page microdata formats...</div>
+      </div>
+    </div>
+  `;
+
+  // Hook up close event
+  card.querySelector(".vishwa-ai-close-btn").addEventListener("click", () => {
+    card.classList.remove("visible");
+  });
+
+  card.classList.add("visible");
+
+  // Spin status text updates
+  const phases = [
+    { title: "Extracting page schema...", desc: "Scanning microdata formats and JSON-LD markup..." },
+    { title: "Verifying merchant trust...", desc: "Assessing brand tier and seller profile metrics..." },
+    { title: "Checking rating legitimacy...", desc: "Evaluating reviews authenticity and distribution..." },
+    { title: "Evaluating pricing fairness...", desc: "Comparing listing value with market benchmarks..." },
+    { title: "Compiling intelligence report...", desc: "Performing final consensus check..." }
+  ];
+
+  let currentPhase = 0;
+  const intervalId = setInterval(() => {
+    const statusTextEl = document.getElementById("vishwa-ai-status-phase");
+    const descTextEl = card.querySelector(".vishwa-ai-loader-text-desc");
+    if (statusTextEl && descTextEl && currentPhase < phases.length) {
+      statusTextEl.innerText = phases[currentPhase].title;
+      descTextEl.innerText = phases[currentPhase].desc;
+      currentPhase++;
+    } else {
+      clearInterval(intervalId);
+    }
+  }, 900);
+
+  return intervalId;
+}
+
+// Create and show the result side-panel directly on the webpage
+function injectResultCard(data) {
+  // Normalize schema to support both flat legacy responses and nested structures
+  if (data && !data.seller_trust) {
+    console.warn("Vishwa AI: Normalizing legacy API schema...");
+    data.seller_trust = {
+      score: data.score || 50,
+      status: data.brand_tier || "Unknown Seller",
+      details: `Merchant tier evaluated as ${data.brand_tier || "unknown merchant"}.`
+    };
+  }
+  if (data && !data.price_insight) {
+    data.price_insight = {
+      price_rating: data.price_rating || "Fair Value",
+      history_status: "Stable",
+      explanation: "Pricing checked against database constraints."
+    };
+  }
+  if (data && !data.review_analysis) {
+    data.review_analysis = {
+      authenticity_score: 100 - (data.fake_review_score || 0),
+      review_authenticity: data.review_authenticity || (data.review_trust ? (data.review_trust.toLowerCase().includes("high") ? "High" : "Medium") : "High"),
+      explanation: data.authenticity_explanation || "Reviews assessment complete."
+    };
+  }
+  if (data && !data.community_signals) {
+    data.community_signals = {
+      scam_reports_count: 0,
+      verdict_impact: "No community flags found."
+    };
+  }
+  if (data && !data.safer_alternatives) {
+    data.safer_alternatives = [];
+  }
+  if (data && !data.trust_level) {
+    const score = data.score || 50;
+    data.trust_level = score >= 75 ? "Safe" : (score >= 60 ? "Caution" : "Risky");
+  }
+
+  let card = document.querySelector(".vishwa-ai-card-injected");
+  if (!card) {
+    card = document.createElement("div");
+    card.className = "vishwa-ai-card-injected";
+    document.body.appendChild(card);
+  }
+
+  const normalizeClass = (val) => val.toLowerCase().replace(/[^a-z0-9]/g, "-").replace(/-+/g, "-");
+
+  // Resolve Trust Status Header variables (Calm UI)
+  const status = (data.trust_level || "Safe").toLowerCase();
+  let statusClass = "vishwa-ai-status-safe";
+  let statusTitle = "🟢 Safe Option";
+  let verdictColor = "#10b981"; // Safe (Green)
+  let actionBadgeText = "RECOMMENDED BUY";
+  
+  if (status === "caution") {
+    statusClass = "vishwa-ai-status-caution";
+    statusTitle = "🟡 Caution Advised";
+    verdictColor = "#f59e0b"; // Warning (Orange)
+    actionBadgeText = "PROCEED WITH CAUTION";
+  } else if (status === "risky") {
+    statusClass = "vishwa-ai-status-risky";
+    statusTitle = "🔴 High Risk Signals";
+    verdictColor = "#ef4444"; // Danger (Red)
+    actionBadgeText = "AVOID / HIGH RISK";
+  }
+
+  // Resolve Seller Badge class
+  const sellerStatus = data.seller_trust.status;
+  const sellerStatusNorm = sellerStatus.toLowerCase();
+  let sellerClass = "vishwa-ai-pill-brand-unknown";
+  if (sellerStatusNorm.includes("verified") || sellerStatusNorm.includes("brand")) {
+    sellerClass = "vishwa-ai-pill-brand-established";
+  } else if (sellerStatusNorm.includes("merchant")) {
+    sellerClass = "vishwa-ai-pill-brand-d2c";
+  }
+
+  // Resolve Price Badge class
+  const priceRating = data.price_insight.price_rating;
+  const priceNorm = priceRating.toLowerCase();
+  const priceClass = (priceNorm.includes("bargain") || priceNorm.includes("fair")) 
+    ? "vishwa-ai-pill-price-fair" 
+    : "vishwa-ai-pill-price-overpriced";
+
+  // Resolve Review Badge class
+  const reviewAuth = data.review_analysis.review_authenticity;
+  const reviewNorm = reviewAuth.toLowerCase();
+  let reviewClass = "vishwa-ai-pill-trust-none";
+  if (reviewNorm === "high") {
+    reviewClass = "vishwa-ai-pill-trust-high";
+  } else if (reviewNorm === "medium") {
+    reviewClass = "vishwa-ai-pill-trust-moderate";
+  } else if (reviewNorm === "low") {
+    reviewClass = "vishwa-ai-pill-trust-suspicious";
   }
 
   card.innerHTML = `
     <div class="vishwa-ai-header">
-      <span class="vishwa-ai-logo-text">Project V Analysis</span>
+      <span class="vishwa-ai-logo-text">Vishwa AI Scanner</span>
       <button class="vishwa-ai-close-btn">&times;</button>
     </div>
-    <div class="vishwa-ai-body">
-      <div class="vishwa-ai-main-score">
-        <div class="vishwa-ai-score-ring" style="border-color: ${getVerdictColor(data.score)} !important; box-shadow: 0 0 10px ${getVerdictColor(data.score)}4D !important;">
+    
+    <div class="vishwa-ai-body" style="overflow-y: auto !important; max-height: 500px !important; display: flex !important; flex-direction: column !important; gap: 10px !important;">
+      
+      <!-- Instant Verdict Header -->
+      <div style="display: flex !important; align-items: center !important; gap: 14px !important; background-color: #151821 !important; border: 1px solid rgba(255, 255, 255, 0.08) !important; padding: 12px 14px !important; border-radius: 12px !important; font-family: 'Outfit', sans-serif !important; box-shadow: 0 4px 15px rgba(0, 0, 0, 0.2) !important;">
+        <!-- Glowing circular score ring -->
+        <div style="width: 44px !important; height: 44px !important; border-radius: 50% !important; border: 3px solid ${verdictColor} !important; display: flex !important; justify-content: center !important; align-items: center !important; font-size: 15px !important; font-weight: 700 !important; color: #ffffff !important; box-shadow: 0 0 10px ${verdictColor}4D !important; flex-shrink: 0 !important; font-family: 'Outfit', sans-serif !important;">
           ${data.score}
         </div>
-        <div class="vishwa-ai-verdict-wrap">
-          <span class="vishwa-ai-verdict-lbl">Verdict</span>
-          <span class="vishwa-ai-verdict-val" style="color: ${getVerdictColor(data.score)} !important;">
+        <!-- Verdict text and recommendation badge -->
+        <div style="display: flex !important; flex-direction: column !important; gap: 3px !important; font-family: 'Outfit', sans-serif !important; flex-grow: 1 !important;">
+          <span style="font-size: 8px !important; font-weight: 700 !important; text-transform: uppercase !important; letter-spacing: 0.8px !important; color: ${verdictColor} !important; background-color: ${verdictColor}1A !important; padding: 2px 6px !important; border-radius: 4px !important; border: 1px solid ${verdictColor}33 !important; width: fit-content !important; font-family: 'Outfit', sans-serif !important;">
+            ${actionBadgeText}
+          </span>
+          <span style="font-size: 13px !important; font-weight: 700 !important; color: #ffffff !important; font-family: 'Outfit', sans-serif !important; line-height: 1.2 !important;">
             ${data.verdict}
           </span>
         </div>
       </div>
-      
-      <p class="vishwa-ai-summary">${data.summary}</p>
-      
-      <div class="vishwa-ai-proscons">
-        <div class="vishwa-ai-pros">
-          <h5>Pros</h5>
-          <ul class="vishwa-ai-list">
-            ${data.pros.map(pro => `<li>${pro}</li>`).join("")}
-          </ul>
-        </div>
-        <div class="vishwa-ai-cons">
-          <h5>Cons</h5>
-          <ul class="vishwa-ai-list">
-            ${data.cons.map(con => `<li>${con}</li>`).join("")}
-          </ul>
-        </div>
+
+      <!-- Quick Summary Sub-bar -->
+      <div class="vishwa-ai-metric-item ${statusClass}" style="padding: 10px 12px !important; margin: 0 !important; border-radius: 8px !important;">
+        <p style="margin: 0 !important; font-size: 10px !important; font-weight: 500 !important; font-family: 'Outfit', sans-serif !important; line-height: 1.3 !important; color: inherit !important;">${data.summary}</p>
       </div>
-      
-      ${data.warning_flags && data.warning_flags.length > 0 ? `
-        <div class="vishwa-ai-warnings">
-          <h5>⚠️ Warnings</h5>
-          <ul class="vishwa-ai-list">
-            ${data.warning_flags.map(flag => `<li>${flag}</li>`).join("")}
-          </ul>
+
+      <!-- Scan Reasoning (Explainability) & Confidence -->
+      <div style="background-color: rgba(139, 92, 246, 0.05) !important; border: 1px solid rgba(139, 92, 246, 0.22) !important; border-left: 4px solid #a78bfa !important; padding: 12px !important; border-radius: 8px !important; font-size: 10px !important; line-height: 1.4 !important; color: #e5e7eb !important; font-family: 'Outfit', sans-serif !important; box-shadow: 0 4px 12px rgba(139, 92, 246, 0.05) !important;">
+        <div style="display: flex !important; justify-content: space-between !important; align-items: center !important; margin-bottom: 6px !important;">
+          <h5 style="margin: 0 !important; color: #c084fc !important; font-size: 10px !important; font-weight: 700 !important; font-family: 'Outfit', sans-serif !important; text-transform: uppercase !important; letter-spacing: 0.5px !important;">Why this Verdict?</h5>
+          <span style="font-weight: 600 !important; color: #a78bfa !important; font-size: 9px !important;">${data.confidence_score}% Confidence</span>
+        </div>
+        <p style="margin: 0 !important; font-size: 10px !important; color: #e5e7eb !important; line-height: 1.4 !important;">${data.explainability}</p>
+      </div>
+
+      <!-- Collapsible Scan Metrics -->
+      <div class="vishwa-ai-metrics-container">
+        
+        <!-- Seller Trust -->
+        <div class="vishwa-ai-metric-item">
+          <div class="vishwa-ai-metric-header">
+            <span class="vishwa-ai-metric-title">🛡️ Seller Trust</span>
+            <span class="vishwa-ai-pill-badge ${sellerClass}">${sellerStatus}</span>
+          </div>
+          <p class="vishwa-ai-metric-desc">${data.seller_trust.details}</p>
+        </div>
+
+        <!-- Price Intelligence -->
+        <div class="vishwa-ai-metric-item">
+          <div class="vishwa-ai-metric-header">
+            <span class="vishwa-ai-metric-title">💰 Price Insight</span>
+            <span class="vishwa-ai-pill-badge ${priceClass}">${priceRating}</span>
+          </div>
+          <p class="vishwa-ai-metric-desc">${data.price_insight.explanation}</p>
+        </div>
+
+        <!-- Review Authenticity -->
+        <div class="vishwa-ai-metric-item">
+          <div class="vishwa-ai-metric-header">
+            <span class="vishwa-ai-metric-title">⭐ Review Analysis</span>
+            <span class="vishwa-ai-pill-badge ${reviewClass}">${reviewAuth}</span>
+          </div>
+          <p class="vishwa-ai-metric-desc">${data.review_analysis.explanation}</p>
+        </div>
+
+        <!-- Community Signals -->
+        <div class="vishwa-ai-metric-item">
+          <div class="vishwa-ai-metric-header">
+            <span class="vishwa-ai-metric-title">👥 Community Signals</span>
+            <span style="font-size: 9px !important; font-weight: 600 !important; color: #9ca3af !important;">${data.community_signals.scam_reports_count} flags</span>
+          </div>
+          <p class="vishwa-ai-metric-desc">${data.community_signals.verdict_impact}</p>
+        </div>
+
+      </div>
+
+      <!-- Safer Alternatives (Conditional) -->
+      ${data.safer_alternatives && data.safer_alternatives.length > 0 ? `
+        <div class="vishwa-ai-alternative-box">
+          <h4 class="vishwa-ai-alternative-title">💡 Safer Alternative Available</h4>
+          <div id="vishwa-ai-alternatives-list">
+            ${data.safer_alternatives.map(alt => `
+              <div style="margin-top: 6px; border-bottom: 1px solid rgba(255,255,255,0.05); padding-bottom: 6px; font-family: 'Outfit', sans-serif !important;">
+                <div style="display: flex !important; justify-content: space-between !important; align-items: center !important;">
+                  <span style="font-weight: 600 !important; font-size: 10px !important; color: #f3f4f6 !important;">${alt.seller}</span>
+                  <span style="font-weight: 600 !important; color: #c084fc !important; font-size: 10px !important;">${alt.price}</span>
+                </div>
+                <p style="margin: 2px 0 0 0 !important; font-size: 9px !important; color: #e5e7eb !important; line-height: 1.3 !important;">${alt.reason}</p>
+                <a href="${alt.url}" target="_blank" class="vishwa-ai-alternative-btn">View Listing</a>
+              </div>
+            `).join("")}
+          </div>
         </div>
       ` : ""}
+
     </div>
   `;
 
@@ -300,6 +515,34 @@ function injectResultCard(data) {
   setTimeout(() => {
     card.classList.add("visible");
   }, 100);
+}
+
+// Injects an error panel inside the sidebar card if the scan fails
+function showErrorInCard(msg) {
+  let card = document.querySelector(".vishwa-ai-card-injected");
+  if (!card) {
+    card = document.createElement("div");
+    card.className = "vishwa-ai-card-injected";
+    document.body.appendChild(card);
+  }
+  card.innerHTML = `
+    <div class="vishwa-ai-header">
+      <span class="vishwa-ai-logo-text">Scan Failed</span>
+      <button class="vishwa-ai-close-btn">&times;</button>
+    </div>
+    <div class="vishwa-ai-body" style="padding: 20px !important; text-align: center !important; font-family: 'Outfit', sans-serif !important; display: flex !important; flex-direction: column !important; align-items: center !important; gap: 8px !important;">
+      <div style="font-size: 28px !important; margin-bottom: 4px !important;">⚠️</div>
+      <p style="font-size: 11px !important; color: #f87171 !important; line-height: 1.4 !important; margin: 0 0 10px 0 !important; font-weight: 500 !important; text-align: center !important;">${msg}</p>
+      <button class="vishwa-ai-alternative-btn" id="vishwa-ai-error-dismiss" style="margin-top: 5px !important; width: 100px !important;">Dismiss</button>
+    </div>
+  `;
+  card.querySelector(".vishwa-ai-close-btn").addEventListener("click", () => {
+    card.classList.remove("visible");
+  });
+  card.querySelector("#vishwa-ai-error-dismiss").addEventListener("click", () => {
+    card.classList.remove("visible");
+  });
+  card.classList.add("visible");
 }
 
 // Injects a Floating Action Button (FAB) on product pages for easy analysis trigger
@@ -334,7 +577,7 @@ function injectFloatingButton() {
     user-select: none !important;
   `;
   
-  fab.innerHTML = `<span>✨</span><span>Analyze with Project V</span>`;
+  fab.innerHTML = `<span>✨</span><span>Analyze with Vishwa AI</span>`;
   
   fab.addEventListener("mouseenter", () => {
     fab.style.transform = "scale(1.05) translateY(-2px)";
@@ -347,29 +590,40 @@ function injectFloatingButton() {
   });
 
   fab.addEventListener("click", () => {
-    fab.innerHTML = `<span>🔄</span><span>Analyzing...</span>`;
-    fab.style.pointerEvents = "none";
+    // Show high-tech loading panel immediately inside the sidebar
+    const intervalId = showLoaderInCard();
 
-    const productDetails = getProductDetails();
+    try {
+      const productDetails = getProductDetails();
 
-    // Ask background script to contact the local AI engine
-    chrome.runtime.sendMessage({ action: "analyze_product", data: productDetails }, (response) => {
-      // Restore FAB text
-      fab.innerHTML = `<span>✨</span><span>Analyze with Project V</span>`;
-      fab.style.pointerEvents = "auto";
+      // Ask background script to contact the local AI engine
+      chrome.runtime.sendMessage({ action: "analyze_product", data: productDetails }, (response) => {
+        // Clear status updating interval
+        clearInterval(intervalId);
 
-      if (chrome.runtime.lastError || !response) {
-        alert("Failed to contact the backend service. Make sure your FastAPI server is running on localhost:8000!");
-        return;
-      }
+        if (chrome.runtime.lastError || !response) {
+          console.error("Vishwa AI SendMessage Error:", chrome.runtime.lastError);
+          showErrorInCard("Failed to contact the backend service. Make sure your local FastAPI server is running on localhost:8000!");
+          return;
+        }
 
-      if (!response.success) {
-        alert("Error running analysis: " + (response.error || "Unknown Error"));
-        return;
-      }
+        if (!response.success) {
+          showErrorInCard(response.error || "An unknown analysis error occurred.");
+          return;
+        }
 
-      injectResultCard(response.result);
-    });
+        try {
+          injectResultCard(response.result);
+        } catch (err) {
+          console.error("Vishwa AI Render Error:", err);
+          showErrorInCard("Visual Render Error: " + err.message);
+        }
+      });
+    } catch (e) {
+      clearInterval(intervalId);
+      console.error("Vishwa AI Scraper Error:", e);
+      showErrorInCard("Scraper Error: " + e.message);
+    }
   });
 
   document.body.appendChild(fab);
