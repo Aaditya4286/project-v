@@ -123,8 +123,19 @@
       </div>
     </div>
 
-    <div class="footer">
+    <div class="footer" style="display: flex; justify-content: space-between; align-items: center;">
       <span>Vishwa AI &copy; 2026</span>
+      <button id="settings-toggle-btn" type="button" style="background: none; border: none; color: #a78bfa; font-size: 11px; cursor: pointer; padding: 2px 6px; font-family: 'Outfit', sans-serif;">⚙️ Settings</button>
+    </div>
+
+    <!-- Collapsible Settings Panel -->
+    <div id="settings-panel" class="hidden" style="padding: 10px 14px; background: rgba(0,0,0,0.3); border-top: 1px solid rgba(255,255,255,0.08); font-family: 'Outfit', sans-serif; font-size: 11px;">
+      <label style="display: block; color: #d1d5db; margin-bottom: 4px; font-weight: 600;">Custom Backend API URL:</label>
+      <div style="display: flex; gap: 6px;">
+        <input type="text" id="backend-url-input" placeholder="http://localhost:8000 or https://..." style="flex: 1; background: #1f2430; border: 1px solid rgba(255,255,255,0.15); border-radius: 6px; color: #fff; padding: 4px 8px; font-size: 10px;">
+        <button id="save-backend-url-btn" type="button" style="background: #7c3aed; color: #fff; border: none; border-radius: 6px; padding: 4px 10px; font-size: 10px; font-weight: 600; cursor: pointer;">Save</button>
+      </div>
+      <p id="settings-save-notice" style="margin: 4px 0 0 0; font-size: 9px; color: #10b981; display: none;">Saved successfully!</p>
     </div>
   </div>
   <script src="popup.js"></script>

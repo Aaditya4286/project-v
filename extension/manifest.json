@@ -1,14 +1,25 @@
 {
   "manifest_version": 3,
-  "name": "Project V - AI Shopping Co-Pilot",
-  "version": "1.0",
-  "description": "Scrapes product details and uses AI to analyze trust, pricing, and quality.",
+  "name": "Vishwa AI - AI Shopping Co-Pilot",
+  "short_name": "Vishwa AI",
+  "version": "1.0.0",
+  "description": "Real-time AI shopping protector that evaluates merchant legitimacy, review authenticity, and price fairness across e-commerce stores.",
+  "icons": {
+    "16": "icons/icon16.png",
+    "32": "icons/icon32.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
   "permissions": [
     "activeTab",
-    "storage"
+    "storage",
+    "alarms",
+    "scripting"
   ],
   "host_permissions": [
     "http://localhost:8000/*",
+    "http://127.0.0.1:8000/*",
+    "https://*/*",
     "<all_urls>"
   ],
   "background": {
@@ -25,6 +36,13 @@
   ],
   "action": {
     "default_popup": "popup.html",
-    "default_title": "Project V"
+    "default_title": "Vishwa AI Shopping Co-Pilot",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "32": "icons/icon32.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
   }
 }
+

@@ -1,3 +1,5 @@
+import asyncio
+import traceback
 from fastapi import APIRouter, HTTPException
 from app.models import ProductAnalysisRequest, ProductAnalysisResponse
 from app.ai import run_analysis
@@ -7,7 +9,9 @@ router = APIRouter()
 @router.post("/analyze-product", response_model=ProductAnalysisResponse)
 async def analyze_product(request: ProductAnalysisRequest):
     try:
-        response = run_analysis(
+        # Offload synchronous AI network calls to threadpool
+        response = await asyncio.to_thread(
+            run_analysis,
             title=request.title,
             price=request.price,
             rating=request.rating,
@@ -17,6 +21,6 @@ async def analyze_product(request: ProductAnalysisRequest):
         )
         return response
     except Exception as e:
-        import traceback
         traceback.print_exc()
         raise HTTPException(status_code=500, detail=str(e))
+

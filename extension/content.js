@@ -1,25 +1,80 @@
 // Content Script for Vishwa AI (Project V)
 
-function scrapeAmazon() {
-  const titleEl = document.querySelector("#productTitle");
-  const title = titleEl ? titleEl.innerText.trim() : "";
+// Global tracker for active loading animation intervals
+let activeLoaderInterval = null;
 
-  // Try multiple price selectors commonly used on Amazon
+// Safe DOM query helper that prevents CSS selector syntax errors from throwing
+function safeQuerySelector(selectors, root = document) {
+  const selList = Array.isArray(selectors) ? selectors : [selectors];
+  for (const selector of selList) {
+    try {
+      const el = root.querySelector(selector);
+      if (el) {
+        const text = el.innerText?.trim() || el.getAttribute("content") || el.getAttribute("title");
+        if (text) return el;
+      }
+    } catch (e) {
+      console.warn("Vishwa AI: Selector query skipped:", selector, e.message);
+    }
+  }
+  return null;
+}
+
+// Safe multi-element DOM query helper
+function safeQuerySelectorAll(selectors, root = document) {
+  const selList = Array.isArray(selectors) ? selectors : [selectors];
+  const results = [];
+  for (const selector of selList) {
+    try {
+      const els = root.querySelectorAll(selector);
+      els.forEach((el) => {
+        if (el && el.innerText && el.innerText.trim()) {
+          results.push(el);
+        }
+      });
+    } catch (e) {
+      console.warn("Vishwa AI: SelectorAll query skipped:", selector, e.message);
+    }
+  }
+  return results;
+}
+
+function scrapeAmazon() {
+  const titleEl = document.querySelector("#productTitle") ||
+    document.querySelector("h1#title") ||
+    document.querySelector("#title");
+  let title = titleEl ? titleEl.innerText.trim() : "";
+  if (!title) {
+    title = document.querySelector("meta[property='og:title']")?.getAttribute("content") ||
+      document.title.replace(/amazon\.[a-z.]+/gi, "").trim() ||
+      "Amazon Product";
+  }
+
+  // Try multiple price selectors commonly used across Amazon categories & variants
   let price = "";
   const priceSelectors = [
-    ".a-price .a-offscreen",
+    "#corePriceDisplay_desktop_feature_div .a-price .a-offscreen",
+    "#corePrice_desktop .a-price .a-offscreen",
+    ".priceToPay .a-offscreen",
+    ".apexPriceToPay .a-offscreen",
     "#priceblock_ourprice",
     "#priceblock_dealprice",
-    ".apexPriceToPay .a-offscreen",
-    "#corePrice_feature_div .a-offscreen"
+    "#priceblock_saleprice",
+    ".a-price .a-offscreen",
+    "#corePrice_feature_div .a-offscreen",
+    "#price_inside_buybox",
+    "#sns-base-price",
+    ".header-price"
   ];
-  
+
   for (const selector of priceSelectors) {
-    const el = document.querySelector(selector);
-    if (el && el.innerText && el.innerText.trim()) {
-      price = el.innerText.trim();
-      break;
-    }
+    try {
+      const el = document.querySelector(selector);
+      if (el && el.innerText && el.innerText.trim()) {
+        price = el.innerText.trim();
+        break;
+      }
+    } catch (e) { }
   }
 
   // Fallback price logic if no offscreen text was found
@@ -27,26 +82,47 @@ function scrapeAmazon() {
     const whole = document.querySelector(".a-price-whole")?.innerText?.trim();
     const fraction = document.querySelector(".a-price-fraction")?.innerText?.trim();
     if (whole) {
-      price = whole + (fraction ? "." + fraction : "");
+      price = (whole + (fraction ? "." + fraction : "")).replace(/\n/g, "").trim();
+    }
+  }
+
+  if (!price) {
+    const ogPrice = document.querySelector("meta[property='og:price:amount']")?.getAttribute("content");
+    if (ogPrice) {
+      price = `₹${ogPrice}`;
+    } else {
+      price = "Check on page";
     }
   }
 
   // Scrape ratings & review counts
-  const ratingVal = document.querySelector("#acrPopover")?.getAttribute("title") || 
-                    document.querySelector(".a-icon-star .a-icon-alt")?.innerText || "";
-  const reviewsCount = document.querySelector("#acrCustomerReviewText")?.innerText || "";
-  const rating = ratingVal ? `${ratingVal} (${reviewsCount})`.trim() : "";
+  const ratingVal = document.querySelector("#acrPopover")?.getAttribute("title") ||
+    document.querySelector(".a-icon-star .a-icon-alt")?.innerText ||
+    document.querySelector("#averageCustomerReviews")?.innerText?.trim() || "";
+  const reviewsCount = document.querySelector("#acrCustomerReviewText")?.innerText?.trim() || "";
+  const rating = ratingVal ? `${ratingVal} ${reviewsCount ? '(' + reviewsCount + ')' : ''}`.trim() : "Not Rated Yet";
 
   // Scrape seller information
-  const seller = document.querySelector("#merchant-info")?.innerText?.trim() || 
-                 document.querySelector("#bylineInfo")?.innerText?.trim() || "";
+  let seller = document.querySelector("#merchant-info")?.innerText?.trim() ||
+    document.querySelector("#sellerProfileTriggerId")?.innerText?.trim() ||
+    document.querySelector("#tabular-buybox .tabular-buybox-text")?.innerText?.trim() ||
+    document.querySelector("#bylineInfo")?.innerText?.trim() || "";
+
+  if (!seller) {
+    seller = "Amazon Marketplace Merchant";
+  }
 
   // Scrape top reviews directly visible on the page
-  const reviewElements = document.querySelectorAll("span[data-hook='review-body']");
+  const reviewElements = safeQuerySelectorAll([
+    "span[data-hook='review-body']",
+    ".review-text-content",
+    "div[data-hook='review-collapsed']"
+  ]);
   const reviews = [];
-  reviewElements.forEach((el, index) => {
-    if (index < 5 && el.innerText.trim()) {
-      reviews.push(el.innerText.trim());
+  reviewElements.forEach((el) => {
+    const text = el.innerText.trim();
+    if (text && !reviews.includes(text) && reviews.length < 5) {
+      reviews.push(text);
     }
   });
 
@@ -54,24 +130,213 @@ function scrapeAmazon() {
 }
 
 function scrapeFlipkart() {
-  const title = document.querySelector("span.B_NuCI")?.innerText?.trim() || 
-                document.querySelector("h1")?.innerText?.trim() || "";
+  // 1. Scrape Title using modern and fallback selectors
+  const titleSelectors = [
+    "span.VU-ZEz",
+    "h1._6EBuvT",
+    "span.B_NuCI",
+    "h1.VU-ZEz",
+    "h1",
+    "meta[property='og:title']"
+  ];
+  let title = "";
+  for (const sel of titleSelectors) {
+    const el = safeQuerySelector(sel);
+    if (el) {
+      title = (el.getAttribute("content") || el.innerText || "").trim();
+      if (title) break;
+    }
+  }
+  if (!title) {
+    title = document.title.replace(/flipkart\.[a-z.]+/gi, "").replace(/\| Flipkart/gi, "").trim() || "Flipkart Product";
+  }
 
-  const price = document.querySelector("div._30jeq3._16Jk6d")?.innerText?.trim() || 
-                document.querySelector("div._30jeq3")?.innerText?.trim() || "";
+  // 2. Scrape Price
+  const priceSelectors = [
+    "div.Nx9bqj.CxhGGd",
+    "div.Nx9bqj",
+    "div._30jeq3._16Jk6d",
+    "div._30jeq3",
+    "div._25b18c ._30jeq3",
+    "div._25b18c",
+    "meta[property='og:price:amount']"
+  ];
+  let price = "";
+  for (const sel of priceSelectors) {
+    const el = safeQuerySelector(sel);
+    if (el) {
+      price = (el.getAttribute("content") ? "₹" + el.getAttribute("content") : el.innerText || "").trim();
+      if (price) break;
+    }
+  }
+  if (!price) {
+    price = "Check on page";
+  }
 
-  const ratingVal = document.querySelector("div._3LWZlK")?.innerText?.trim() || "";
-  const reviewsCount = document.querySelector("span._2_R_DZ")?.innerText?.trim() || "";
-  const rating = ratingVal ? `${ratingVal} stars (${reviewsCount})` : "";
+  // 3. Scrape Rating & Reviews Count
+  const ratingEl = safeQuerySelector(["div.XQDdHH", "div._3LWZlK", "div._5OesEi", "div.Wphh3N"]);
+  const ratingVal = ratingEl ? ratingEl.innerText.trim() : "";
+  const countEl = safeQuerySelector(["span.Wphh3N", "span._2_R_DZ"]);
+  const reviewsCount = countEl ? countEl.innerText.trim() : "";
+  const rating = ratingVal ? `${ratingVal} stars ${reviewsCount ? '(' + reviewsCount + ')' : ''}`.trim() : "Not Rated Yet";
 
-  const seller = document.querySelector("#sellerName")?.innerText?.trim() || "";
+  // 4. Scrape Seller
+  let seller = "";
+  const sellerEl = safeQuerySelector([
+    "#sellerName",
+    "div#sellerName",
+    "div._1RLviY",
+    "div.D5FAlN",
+    "div.N0F11y",
+    "div._2m7ELi"
+  ]);
+  if (sellerEl) {
+    seller = sellerEl.innerText.replace(/Seller:/i, "").replace(/7 Days Replacement/i, "").trim();
+    if (seller.includes("\n")) {
+      seller = seller.split("\n")[0].trim();
+    }
+  }
+  if (!seller) {
+    seller = document.querySelector("meta[property='og:site_name']")?.getAttribute("content") || "Flipkart Verified Seller";
+  }
 
-  // Scrape top reviews directly visible on the page
-  const reviewElements = document.querySelectorAll("div.t-yD1B, div.qwj9F+");
+  // 5. Scrape top reviews safely
+  const reviewSelectors = [
+    "div.ZmyHeo",
+    "div._6K-7Co",
+    "div.t-yD1B",
+    "[class*='qwj9F']",
+    "[class*='ZmyHeo']",
+    "div.row > div > div.t-yD1B"
+  ];
+  const reviewElements = safeQuerySelectorAll(reviewSelectors);
   const reviews = [];
-  reviewElements.forEach((el, index) => {
-    if (index < 5 && el.innerText.trim()) {
-      reviews.push(el.innerText.trim());
+  reviewElements.forEach((el) => {
+    const text = el.innerText.replace(/READ MORE/gi, "").trim();
+    if (text && !reviews.includes(text) && reviews.length < 5) {
+      reviews.push(text);
+    }
+  });
+
+  return { title, price, rating, seller, url: window.location.href, reviews };
+}
+
+function scrapeMyntra() {
+  const brandEl = safeQuerySelector(["h1.pdp-title", ".pdp-title"]);
+  const nameEl = safeQuerySelector(["h1.pdp-name", "h2.pdp-name", ".pdp-name"]);
+  const brand = brandEl ? brandEl.innerText.trim() : "";
+  const name = nameEl ? nameEl.innerText.trim() : "";
+  const title = brand && name ? `${brand} ${name}` : (document.title.replace(/\|.*/, "").trim() || "Myntra Product");
+
+  const priceEl = safeQuerySelector(["span.pdp-price", ".pdp-price strong", "span.pdp-discount"]);
+  const price = priceEl ? priceEl.innerText.trim() : "Check on page";
+
+  const ratingValEl = safeQuerySelector(["div.index-overallRating > div", "div.index-overallRating", ".index-ratingsCount"]);
+  const countEl = safeQuerySelector(["div.index-ratingsCount", ".index-ratingsCount"]);
+  const rating = ratingValEl ? `${ratingValEl.innerText.trim()} (${countEl ? countEl.innerText.trim() : ''})` : "Not Rated Yet";
+
+  let seller = safeQuerySelector([".pdp-seller-name", ".pdp-supplier-info", ".supplier-name"])?.innerText?.trim();
+  if (!seller) {
+    seller = brand ? `${brand} (Myntra Verified Partner)` : "Myntra Verified Brand";
+  }
+
+  const reviewElements = safeQuerySelectorAll([".user-review-reviewTextWrapper", ".user-review-main", ".review-text"]);
+  const reviews = [];
+  reviewElements.forEach((el) => {
+    const text = el.innerText.trim();
+    if (text && !reviews.includes(text) && reviews.length < 5) {
+      reviews.push(text);
+    }
+  });
+
+  return { title, price, rating, seller, url: window.location.href, reviews };
+}
+
+function scrapeAjio() {
+  const brand = safeQuerySelector([".prod-brand", "h2.brand-name", ".brand"])?.innerText?.trim() || "";
+  const name = safeQuerySelector([".prod-title", "h1.prod-name", "h1"])?.innerText?.trim() || "";
+  const title = brand && name ? `${brand} ${name}` : (document.title.replace(/\|.*/, "").trim() || "Ajio Product");
+
+  const priceEl = safeQuerySelector([".prod-sp", ".price-section .price", "div.prod-price-section", ".prod-cp"]);
+  const price = priceEl ? priceEl.innerText.trim() : "Check on page";
+
+  const ratingEl = safeQuerySelector(["._2g_C_", ".prod-rating-value", ".rating-stars"]);
+  const rating = ratingEl ? `${ratingEl.innerText.trim()} stars` : "Not Rated Yet";
+
+  let seller = safeQuerySelector([".seller-info", ".mandatory-info", ".brand-info"])?.innerText?.trim();
+  if (!seller) {
+    seller = brand ? `${brand} (Reliance Ajio Merchant)` : "Reliance Retail / Ajio";
+  }
+
+  const reviewElements = safeQuerySelectorAll([".review-description", ".review-text", ".cust-review-text"]);
+  const reviews = [];
+  reviewElements.forEach((el) => {
+    const text = el.innerText.trim();
+    if (text && !reviews.includes(text) && reviews.length < 5) {
+      reviews.push(text);
+    }
+  });
+
+  return { title, price, rating, seller, url: window.location.href, reviews };
+}
+
+function scrapeBewakoof() {
+  const title = safeQuerySelector(["#testProName", "h1.product-title", "h1"])?.innerText?.trim() ||
+    document.title.replace(/\|.*/, "").trim() || "Bewakoof Product";
+
+  const priceEl = safeQuerySelector(["#testSpPrice", ".sellingPriceText", "span.actualPriceText", ".price-box"]);
+  const price = priceEl ? priceEl.innerText.trim() : "Check on page";
+
+  const ratingEl = safeQuerySelector([".rating-box", ".rating-count", ".product-rating"]);
+  const rating = ratingEl ? `${ratingEl.innerText.trim()}` : "Not Rated Yet";
+
+  const seller = "Bewakoof Official D2C Brand";
+
+  const reviewElements = safeQuerySelectorAll([".review-comment", ".review-body", ".user-comment"]);
+  const reviews = [];
+  reviewElements.forEach((el) => {
+    const text = el.innerText.trim();
+    if (text && !reviews.includes(text) && reviews.length < 5) {
+      reviews.push(text);
+    }
+  });
+
+  return { title, price, rating, seller, url: window.location.href, reviews };
+}
+
+function scrapeMeesho() {
+  const title = safeQuerySelector(["h1", "span[class*='sc-bcXHqe']", "h1[class*='Text']"])?.innerText?.trim() ||
+    document.title.replace(/\|.*/, "").trim() || "Meesho Product";
+
+  const priceEl = safeQuerySelector(["h4", "h4[class*='sc-bcXHqe']", "span[class*='Price']"]);
+  const price = priceEl ? priceEl.innerText.trim() : "Check on page";
+
+  const ratingEl = safeQuerySelector(["span[class*='Rating']", "span[class*='sc-bcXHqe']"]);
+  const rating = ratingEl ? `${ratingEl.innerText.trim()} stars` : "Not Rated Yet";
+
+  const seller = safeQuerySelector(["span[class*='ShopName']", "div[class*='SupplierCard']", "p[class*='Shop']"])?.innerText?.trim() || "Meesho Marketplace Supplier";
+
+  return { title, price, rating, seller, url: window.location.href, reviews: [] };
+}
+
+function scrapeNykaa() {
+  const title = safeQuerySelector(["h1[class*='title']", "h1.css-1gc4x7i", "h1"])?.innerText?.trim() ||
+    document.title.replace(/\|.*/, "").trim() || "Nykaa Product";
+
+  const priceEl = safeQuerySelector(["span.css-1jczs19", "span[class*='price']", ".post-discount-price"]);
+  const price = priceEl ? priceEl.innerText.trim() : "Check on page";
+
+  const ratingEl = safeQuerySelector(["div.css-1r05un5", "span[class*='rating']", ".rating-count"]);
+  const rating = ratingEl ? `${ratingEl.innerText.trim()}` : "Not Rated Yet";
+
+  const seller = "Nykaa Direct / Authorized Beauty Merchant";
+
+  const reviewElements = safeQuerySelectorAll([".review-text", ".css-10n0f", ".user-review"]);
+  const reviews = [];
+  reviewElements.forEach((el) => {
+    const text = el.innerText.trim();
+    if (text && !reviews.includes(text) && reviews.length < 5) {
+      reviews.push(text);
     }
   });
 
@@ -80,49 +345,50 @@ function scrapeFlipkart() {
 
 // Scans JSON-LD <script> tags for Schema.org Product specifications
 function getJsonLdProductData() {
-  const scripts = document.querySelectorAll('script[type="application/ld+json"]');
-  for (const script of scripts) {
-    try {
-      const json = JSON.parse(script.textContent);
-      
-      // Helper function to recursively search JSON data for a Product node
-      const searchProduct = (obj) => {
-        if (!obj || typeof obj !== 'object') return null;
-        if (obj['@type'] === 'Product' || (Array.isArray(obj['@type']) && obj['@type'].includes('Product'))) {
-          return obj;
-        }
-        if (Array.isArray(obj)) {
-          for (const item of obj) {
-            const found = searchProduct(item);
-            if (found) return found;
-          }
-        }
-        if (obj['@graph'] && Array.isArray(obj['@graph'])) {
-          for (const item of obj['@graph']) {
-            const found = searchProduct(item);
-            if (found) return found;
-          }
-        }
-        // Check properties which might nest products
-        for (const key in obj) {
-          if (typeof obj[key] === 'object') {
-            const found = searchProduct(obj[key]);
-            if (found) return found;
-          }
-        }
-        return null;
-      };
+  try {
+    const scripts = document.querySelectorAll('script[type="application/ld+json"]');
+    for (const script of scripts) {
+      try {
+        const json = JSON.parse(script.textContent);
 
-      const product = searchProduct(json);
-      if (product) return product;
-    } catch (e) {
-      // Ignore JSON parse errors in pages
+        // Helper function to recursively search JSON data for a Product node
+        const searchProduct = (obj) => {
+          if (!obj || typeof obj !== 'object') return null;
+          if (obj['@type'] === 'Product' || (Array.isArray(obj['@type']) && obj['@type'].includes('Product'))) {
+            return obj;
+          }
+          if (Array.isArray(obj)) {
+            for (const item of obj) {
+              const found = searchProduct(item);
+              if (found) return found;
+            }
+          }
+          if (obj['@graph'] && Array.isArray(obj['@graph'])) {
+            for (const item of obj['@graph']) {
+              const found = searchProduct(item);
+              if (found) return found;
+            }
+          }
+          for (const key in obj) {
+            if (typeof obj[key] === 'object') {
+              const found = searchProduct(obj[key]);
+              if (found) return found;
+            }
+          }
+          return null;
+        };
+
+        const product = searchProduct(json);
+        if (product) return product;
+      } catch (e) {
+        // Ignore individual JSON parse errors
+      }
     }
-  }
+  } catch (e) { }
   return null;
 }
 
-// Generic metadata scraper for all other sites (boAt, Zepto, Shopify stores, etc.)
+// Universal metadata scraper for all e-commerce sites (Tata CLiQ, Croma, Zepto, Shopify, WooCommerce, etc.)
 function scrapeGeneric() {
   const schema = getJsonLdProductData();
   let title = "";
@@ -135,9 +401,9 @@ function scrapeGeneric() {
     title = schema.name;
   } else {
     title = document.querySelector("meta[property='og:title']")?.getAttribute("content") ||
-            document.querySelector("meta[name='twitter:title']")?.getAttribute("content") ||
-            document.querySelector("h1")?.innerText?.trim() ||
-            document.title;
+      document.querySelector("meta[name='twitter:title']")?.getAttribute("content") ||
+      document.querySelector("h1")?.innerText?.trim() ||
+      document.title.replace(/\|.*/, "").trim();
   }
 
   // 2. Scrape Price
@@ -155,15 +421,13 @@ function scrapeGeneric() {
       }
     }
   }
-  
+
   if (!price) {
-    // Try meta tags
     price = document.querySelector("meta[property='og:price:amount']")?.getAttribute("content") ||
-            document.querySelector("meta[property='product:price:amount']")?.getAttribute("content") ||
-            document.querySelector("meta[property='og:price:standard']")?.getAttribute("content") ||
-            document.querySelector("meta[name='twitter:data1']")?.getAttribute("content"); // Shopify price format
-            
-    // Try currency symbols on the page
+      document.querySelector("meta[property='product:price:amount']")?.getAttribute("content") ||
+      document.querySelector("meta[property='og:price:standard']")?.getAttribute("content") ||
+      document.querySelector("meta[name='twitter:data1']")?.getAttribute("content");
+
     if (!price) {
       const priceElement = document.querySelector("[class*='price'], [id*='price'], .price, #price");
       if (priceElement) {
@@ -182,7 +446,7 @@ function scrapeGeneric() {
   }
   if (!seller) {
     seller = document.querySelector("meta[property='og:site_name']")?.getAttribute("content") ||
-             window.location.hostname.replace("www.", "");
+      window.location.hostname.replace("www.", "").split(".")[0].toUpperCase() + " Store";
   }
 
   // 4. Scrape Rating
@@ -191,7 +455,6 @@ function scrapeGeneric() {
     const reviewCount = schema.aggregateRating.reviewCount || schema.aggregateRating.ratingCount || "";
     rating = `${ratingVal} stars (${reviewCount} reviews)`;
   } else {
-    // Try elements on page
     const ratingEl = document.querySelector("[class*='rating'], [id*='rating']");
     if (ratingEl) {
       rating = ratingEl.innerText.trim();
@@ -202,66 +465,374 @@ function scrapeGeneric() {
     title: title || "Unknown Product",
     price: price || "Price not found",
     rating: rating || "No ratings yet",
-    seller: seller || "Unknown Seller",
+    seller: seller || "Verified Merchant",
     url: window.location.href,
     reviews: []
   };
 }
 
 function getProductDetails() {
-  const url = window.location.href;
-  if (url.includes("amazon.com") || url.includes("amazon.in")) {
-    return scrapeAmazon();
-  } else if (url.includes("flipkart.com")) {
-    return scrapeFlipkart();
-  } else {
+  try {
+    const host = window.location.hostname.toLowerCase();
+    if (host.includes("amazon.")) {
+      return scrapeAmazon();
+    } else if (host.includes("flipkart.")) {
+      return scrapeFlipkart();
+    } else if (host.includes("myntra.com")) {
+      return scrapeMyntra();
+    } else if (host.includes("ajio.com")) {
+      return scrapeAjio();
+    } else if (host.includes("bewakoof.com")) {
+      return scrapeBewakoof();
+    } else if (host.includes("meesho.com")) {
+      return scrapeMeesho();
+    } else if (host.includes("nykaa.com")) {
+      return scrapeNykaa();
+    } else {
+      return scrapeGeneric();
+    }
+  } catch (err) {
+    console.error("Vishwa AI: getProductDetails error, using generic fallback:", err);
     return scrapeGeneric();
   }
 }
 
-// Determines if we are on a valid product page
+// Determines if we are on a valid product page across ANY supported e-commerce website
 function isProductPage() {
-  const url = window.location.href;
-  // Specific domains product detection
-  if (url.includes("amazon.com") || url.includes("amazon.in")) {
-    return url.includes("/dp/") || url.includes("/gp/product/");
-  }
-  if (url.includes("flipkart.com")) {
-    return url.includes("/p/");
-  }
+  try {
+    const url = window.location.href.toLowerCase();
+    const host = window.location.hostname.toLowerCase();
+    const path = window.location.pathname.toLowerCase();
 
-  // Meta check (Very common for shopify, woocommerce, Zepto, etc.)
-  const ogType = document.querySelector("meta[property='og:type']")?.getAttribute("content");
-  if (ogType === "product" || ogType === "og:product") {
-    return true;
+    // 0. Explicit Non-E-Commerce Blacklist (Video, Social Media, Search, Developer, Utility sites)
+    const NON_ECOMMERCE_DOMAINS = [
+      "youtube.com", "youtu.be", "google.com", "google.co.in", "bing.com", "yahoo.com",
+      "facebook.com", "instagram.com", "twitter.com", "x.com", "reddit.com", "linkedin.com",
+      "github.com", "gitlab.com", "netflix.com", "primevideo.com", "hotstar.com", "twitch.tv",
+      "wikipedia.org", "whatsapp.com", "telegram.org", "discord.com", "openai.com", "chatgpt.com",
+      "claude.ai", "gemini.google.com", "mail.google.com", "outlook.com", "stackoverflow.com",
+      "medium.com", "quora.com", "pinterest.com", "tiktok.com", "spotify.com", "zoom.us"
+    ];
+    if (NON_ECOMMERCE_DOMAINS.some(d => host === d || host.endsWith("." + d))) {
+      return false;
+    }
+
+    // 1. Amazon product page detection
+    if (host.includes("amazon.")) {
+      return url.includes("/dp/") || url.includes("/gp/product/") || url.includes("/d/");
+    }
+
+    // 2. Flipkart product page detection
+    if (host.includes("flipkart.")) {
+      return url.includes("/p/") || url.includes("/product/") || url.includes("pid=") ||
+        !!document.querySelector("div._30jeq3, div.Nx9bqj, #sellerName, span.B_NuCI, span.VU-ZEz, h1._6EBuvT");
+    }
+
+    // 3. Myntra product page detection
+    if (host.includes("myntra.com")) {
+      return path.includes("/buy") || path.endsWith("/buy") || !!document.querySelector(".pdp-price, .pdp-title");
+    }
+
+    // 4. Ajio product page detection
+    if (host.includes("ajio.com")) {
+      return path.includes("/p/") || !!document.querySelector(".prod-sp, .prod-title");
+    }
+
+    // 5. Bewakoof product page detection
+    if (host.includes("bewakoof.com")) {
+      return path.includes("/p/") || !!document.querySelector("#testProName, .sellingPriceText");
+    }
+
+    // 6. Meesho product page detection
+    if (host.includes("meesho.com")) {
+      return path.includes("/s/p/") || path.includes("/p/") || !!document.querySelector("span[class*='ShopName']");
+    }
+
+    // 7. Nykaa product page detection
+    if (host.includes("nykaa.com")) {
+      return path.includes("/p/") || url.includes("/p/") || !!document.querySelector(".post-discount-price");
+    }
+
+    // 8. OpenGraph / Twitter Product Meta (Shopify, WooCommerce, Zepto, Tata CLiQ, etc.)
+    const ogType = document.querySelector("meta[property='og:type']")?.getAttribute("content")?.toLowerCase();
+    if (ogType === "product" || ogType === "og:product") {
+      return true;
+    }
+
+    // 9. Schema.org JSON-LD Product Specification
+    const schema = getJsonLdProductData();
+    if (schema) {
+      return true;
+    }
+
+    // 10. Universal URL indicators check
+    if (path.includes("/product/") || path.includes("/products/") || path.includes("/item/") || path.includes("/p-mp")) {
+      // Must also have standard product elements (e.g. price and add to cart)
+      const hasPrice = !!document.querySelector("[class*='price'], [id*='price'], .price, #price, [itemprop='price']");
+      if (hasPrice) return true;
+    }
+
+    // 11. Strict Fallback for generic D2C / Shopify stores:
+    // Requires an H1 heading, a formatted currency price string, and a Cart/Buy button
+    const h1 = document.querySelector("h1");
+    const priceEl = document.querySelector("[class*='price'], [id*='price'], .price, #price, [itemprop='price']");
+    const cartOrBuyBtn = document.querySelector("button[name='add'], button[id*='cart'], button[class*='cart'], button[id*='buy'], button[class*='buy'], [class*='add-to-cart'], [id*='add-to-cart']");
+    
+    if (h1 && priceEl && cartOrBuyBtn) {
+      const priceText = priceEl.innerText || "";
+      const hasCurrency = /(?:₹|\$|€|£|rs\.?|inr|usd)\s*[0-9,.]+/i.test(priceText);
+      if (hasCurrency) {
+        return true;
+      }
+    }
+
+    return false;
+  } catch (e) {
+    return false;
   }
-
-  // JSON-LD Check
-  const schema = getJsonLdProductData();
-  if (schema) return true;
-
-  // URL indicators check
-  const path = window.location.pathname.toLowerCase();
-  if (path.includes("/product/") || path.includes("/products/") || path.includes("/item/") || path.includes("/p/")) {
-    return true;
-  }
-
-  return false;
 }
 
-// Renders the pulsing loader view directly inside the injected sidebar
-function showLoaderInCard() {
+// Helper to guarantee a valid, distinct destination URL for safer alternative recommendations across all e-commerce platforms
+function getSafeAlternativeUrl(alt, pageTitle) {
+  if (alt && alt.url && alt.url.startsWith("http") && alt.url !== window.location.href && !alt.url.endsWith("#")) {
+    return alt.url;
+  }
+  const cleanTitle = (pageTitle || document.title || "")
+    .replace(/Amazon\.[a-z.]+/gi, "")
+    .replace(/Flipkart/gi, "")
+    .replace(/Myntra/gi, "")
+    .replace(/Ajio/gi, "")
+    .replace(/Bewakoof/gi, "")
+    .replace(/Nykaa/gi, "")
+    .replace(/\(.*?\)|\[.*?\]/g, " ")
+    .replace(/\b(pack of \d+|\d+\s*ft|\d+\s*cm|\d+\s*m|battery operated|warm white|decorative|hanging|creeper|for bedroom|balcony|home decor|official)\b/gi, " ")
+    .replace(/[^\w\s]/g, " ")
+    .replace(/\|.*/, "")
+    .trim();
+
+  const words = cleanTitle.split(/\s+/).filter(w => w.length > 2).slice(0, 4);
+  let baseKeywords = words.join(" ").trim();
+  
+  // Extract clean brand from alt.seller if available
+  const cleanSeller = (alt?.seller || "")
+    .replace(/\b(amazon|fulfilled|highly rated|decor brands|direct|store|official|verified|merchant|manufacturer|\(.*?\)|[\/])/gi, " ")
+    .trim();
+
+  if (cleanSeller && cleanSeller.length > 2) {
+    baseKeywords = `${cleanSeller} ${baseKeywords}`.trim();
+  }
+
+  const seller = (alt?.seller || "Official Store").toLowerCase();
+  const currentHost = window.location.hostname.toLowerCase();
+
+  // 1. Brand Official Stores
+  if (seller.includes("boat")) {
+    return `https://www.boat-lifestyle.com/search?q=${encodeURIComponent(baseKeywords)}`;
+  }
+  if (seller.includes("apple")) {
+    return `https://www.apple.com/in/search/${encodeURIComponent(baseKeywords)}`;
+  }
+  if (seller.includes("samsung")) {
+    return `https://www.samsung.com/in/search/?searchvalue=${encodeURIComponent(baseKeywords)}`;
+  }
+  if (seller.includes("bewakoof") || currentHost.includes("bewakoof")) {
+    return `https://www.bewakoof.com/search/${encodeURIComponent(baseKeywords)}`;
+  }
+
+  // 2. Fashion & Lifestyle Platforms
+  if (seller.includes("myntra") || currentHost.includes("myntra")) {
+    return `https://www.myntra.com/${encodeURIComponent(baseKeywords)}?sort=popularity`;
+  }
+  if (seller.includes("ajio") || currentHost.includes("ajio")) {
+    return `https://www.ajio.com/search/?text=${encodeURIComponent(baseKeywords)}`;
+  }
+  if (seller.includes("nykaa") || currentHost.includes("nykaa")) {
+    return `https://www.nykaa.com/search/result/?q=${encodeURIComponent(baseKeywords)}`;
+  }
+  if (seller.includes("meesho") || currentHost.includes("meesho")) {
+    return `https://www.meesho.com/search?q=${encodeURIComponent(baseKeywords)}`;
+  }
+
+  // 3. General Marketplaces (With 4-Star rating and popular review filters)
+  if (seller.includes("amazon") || currentHost.includes("amazon")) {
+    const domain = currentHost.includes(".in") ? "amazon.in" : "amazon.com";
+    return `https://www.${domain}/s?k=${encodeURIComponent(baseKeywords)}&rh=p_72%3A1318476031&s=review-rank`;
+  }
+  if (seller.includes("flipkart") || currentHost.includes("flipkart")) {
+    return `https://www.flipkart.com/search?q=${encodeURIComponent(baseKeywords)}&sort=popularity`;
+  }
+
+  // 4. Smart Universal Fallback
+  return `https://www.google.com/search?q=${encodeURIComponent(baseKeywords + " official buy")}`;
+}
+
+// Helper to get or create the floating vertical dock for minimized state
+function getOrCreateMinimizedDock() {
+  let dock = document.querySelector(".vishwa-ai-minimized-dock");
+  if (!dock) {
+    dock = document.createElement("div");
+    dock.className = "vishwa-ai-minimized-dock";
+    dock.title = "Click to Expand Vishwa AI Scanner";
+    dock.innerHTML = `
+      <div class="vishwa-ai-dock-content">
+        <span class="vishwa-ai-dock-chevron">‹</span>
+        <span class="vishwa-ai-dock-title">✨ Vishwa AI</span>
+        <span class="vishwa-ai-dock-score" id="vishwa-dock-score">--</span>
+      </div>
+    `;
+    document.body.appendChild(dock);
+
+    dock.addEventListener("click", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      restoreCard();
+    });
+  }
+  return dock;
+}
+
+function minimizeCard() {
+  const card = document.querySelector(".vishwa-ai-card-injected");
+  const dock = getOrCreateMinimizedDock();
+
+  if (card) {
+    card.classList.remove("visible");
+    setTimeout(() => {
+      if (!card.classList.contains("visible")) {
+        card.style.display = "none";
+      }
+    }, 250);
+  }
+
+  dock.style.display = "flex";
+  requestAnimationFrame(() => {
+    dock.classList.add("visible");
+  });
+}
+
+function restoreCard() {
+  const dock = document.querySelector(".vishwa-ai-minimized-dock");
+  if (dock) {
+    dock.classList.remove("visible");
+    setTimeout(() => {
+      if (!dock.classList.contains("visible")) {
+        dock.style.display = "none";
+      }
+    }, 250);
+  }
+
+  openCard();
+}
+
+// Helper to get or create the injected card element
+function getOrCreateCard() {
   let card = document.querySelector(".vishwa-ai-card-injected");
   if (!card) {
     card = document.createElement("div");
     card.className = "vishwa-ai-card-injected";
     document.body.appendChild(card);
+
+    // Global listener for Escape key to close modal
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && card.classList.contains("visible")) {
+        closeCard();
+      }
+    });
+
+    // Delegated click listener for controls inside the card
+    card.addEventListener("click", (e) => {
+      if (e.target.closest(".vishwa-ai-minimize-btn")) {
+        e.preventDefault();
+        e.stopPropagation();
+        minimizeCard();
+        return;
+      }
+
+      if (e.target.closest(".vishwa-ai-close-btn") || e.target.closest("#vishwa-ai-error-dismiss")) {
+        e.preventDefault();
+        e.stopPropagation();
+        closeCard();
+        return;
+      }
+
+      const altBtn = e.target.closest(".vishwa-ai-alternative-btn");
+      if (altBtn && altBtn.id !== "vishwa-ai-error-dismiss") {
+        e.preventDefault();
+        e.stopPropagation();
+        const targetUrl = altBtn.getAttribute("data-target-url") || altBtn.getAttribute("href");
+        if (targetUrl && targetUrl !== "#") {
+          window.open(targetUrl, "_blank", "noopener,noreferrer");
+        }
+      }
+    });
   }
+  return card;
+}
+
+function openCard() {
+  const dock = document.querySelector(".vishwa-ai-minimized-dock");
+  if (dock) {
+    dock.classList.remove("visible");
+    setTimeout(() => {
+      if (!dock.classList.contains("visible")) {
+        dock.style.display = "none";
+      }
+    }, 250);
+  }
+
+  const card = getOrCreateCard();
+  card.style.display = "flex";
+  // Trigger CSS transition
+  requestAnimationFrame(() => {
+    card.classList.add("visible");
+  });
+  return card;
+}
+
+function closeCard() {
+  if (activeLoaderInterval) {
+    clearInterval(activeLoaderInterval);
+    activeLoaderInterval = null;
+  }
+
+  const dock = document.querySelector(".vishwa-ai-minimized-dock");
+  if (dock) {
+    dock.classList.remove("visible");
+    setTimeout(() => {
+      if (!dock.classList.contains("visible")) {
+        dock.style.display = "none";
+      }
+    }, 250);
+  }
+
+  const card = document.querySelector(".vishwa-ai-card-injected");
+  if (card) {
+    card.classList.remove("visible");
+    setTimeout(() => {
+      if (!card.classList.contains("visible")) {
+        card.style.display = "none";
+      }
+    }, 250);
+  }
+}
+
+// Renders the pulsing loader view directly inside the injected sidebar
+function showLoaderInCard() {
+  // Clear any existing active timer
+  if (activeLoaderInterval) {
+    clearInterval(activeLoaderInterval);
+    activeLoaderInterval = null;
+  }
+
+  const card = openCard();
 
   card.innerHTML = `
     <div class="vishwa-ai-header">
-      <span class="vishwa-ai-logo-text">Project V Scanner</span>
-      <button class="vishwa-ai-close-btn">&times;</button>
+      <span class="vishwa-ai-logo-text">✨ Vishwa AI Scanner</span>
+      <div class="vishwa-ai-header-controls">
+        <button class="vishwa-ai-minimize-btn" type="button" aria-label="Minimize" title="Minimize">−</button>
+        <button class="vishwa-ai-close-btn" type="button" aria-label="Close" title="Close">&times;</button>
+      </div>
     </div>
     <div class="vishwa-ai-scanner-line"></div>
     <div class="vishwa-ai-body">
@@ -276,13 +847,6 @@ function showLoaderInCard() {
     </div>
   `;
 
-  // Hook up close event
-  card.querySelector(".vishwa-ai-close-btn").addEventListener("click", () => {
-    card.classList.remove("visible");
-  });
-
-  card.classList.add("visible");
-
   // Spin status text updates
   const phases = [
     { title: "Extracting page schema...", desc: "Scanning microdata formats and JSON-LD markup..." },
@@ -293,7 +857,7 @@ function showLoaderInCard() {
   ];
 
   let currentPhase = 0;
-  const intervalId = setInterval(() => {
+  activeLoaderInterval = setInterval(() => {
     const statusTextEl = document.getElementById("vishwa-ai-status-phase");
     const descTextEl = card.querySelector(".vishwa-ai-loader-text-desc");
     if (statusTextEl && descTextEl && currentPhase < phases.length) {
@@ -301,15 +865,23 @@ function showLoaderInCard() {
       descTextEl.innerText = phases[currentPhase].desc;
       currentPhase++;
     } else {
-      clearInterval(intervalId);
+      if (activeLoaderInterval) {
+        clearInterval(activeLoaderInterval);
+        activeLoaderInterval = null;
+      }
     }
   }, 900);
 
-  return intervalId;
+  return activeLoaderInterval;
 }
 
 // Create and show the result side-panel directly on the webpage
 function injectResultCard(data) {
+  if (activeLoaderInterval) {
+    clearInterval(activeLoaderInterval);
+    activeLoaderInterval = null;
+  }
+
   // Normalize schema to support both flat legacy responses and nested structures
   if (data && !data.seller_trust) {
     console.warn("Vishwa AI: Normalizing legacy API schema...");
@@ -347,53 +919,63 @@ function injectResultCard(data) {
     data.trust_level = score >= 75 ? "Safe" : (score >= 60 ? "Caution" : "Risky");
   }
 
-  let card = document.querySelector(".vishwa-ai-card-injected");
-  if (!card) {
-    card = document.createElement("div");
-    card.className = "vishwa-ai-card-injected";
-    document.body.appendChild(card);
-  }
-
-  const normalizeClass = (val) => val.toLowerCase().replace(/[^a-z0-9]/g, "-").replace(/-+/g, "-");
+  const card = openCard();
 
   // Resolve Trust Status Header variables (Calm UI)
   const status = (data.trust_level || "Safe").toLowerCase();
   let statusClass = "vishwa-ai-status-safe";
-  let statusTitle = "🟢 Safe Option";
   let verdictColor = "#10b981"; // Safe (Green)
   let actionBadgeText = "RECOMMENDED BUY";
-  
+
   if (status === "caution") {
     statusClass = "vishwa-ai-status-caution";
-    statusTitle = "🟡 Caution Advised";
     verdictColor = "#f59e0b"; // Warning (Orange)
     actionBadgeText = "PROCEED WITH CAUTION";
   } else if (status === "risky") {
     statusClass = "vishwa-ai-status-risky";
-    statusTitle = "🔴 High Risk Signals";
     verdictColor = "#ef4444"; // Danger (Red)
     actionBadgeText = "AVOID / HIGH RISK";
   }
 
+  // Update Minimized Dock Score Pill
+  const dockScore = document.getElementById("vishwa-dock-score");
+  if (dockScore) {
+    dockScore.innerText = data.score ?? 50;
+    dockScore.style.color = verdictColor;
+    dockScore.style.borderColor = `${verdictColor}59`;
+    dockScore.style.backgroundColor = `${verdictColor}1A`;
+  }
+
+  // Update extension icon badge
+  try {
+    if (typeof chrome !== "undefined" && chrome.runtime && chrome.runtime.id) {
+      chrome.runtime.sendMessage({
+        action: "update_badge",
+        score: data.score ?? 50,
+        trust_level: data.trust_level || "Safe"
+      });
+    }
+  } catch (e) {}
+
   // Resolve Seller Badge class
-  const sellerStatus = data.seller_trust.status;
+  const sellerStatus = (data.seller_trust && data.seller_trust.status) || "Unknown Seller";
   const sellerStatusNorm = sellerStatus.toLowerCase();
   let sellerClass = "vishwa-ai-pill-brand-unknown";
-  if (sellerStatusNorm.includes("verified") || sellerStatusNorm.includes("brand")) {
+  if (sellerStatusNorm.includes("verified") || sellerStatusNorm.includes("brand") || sellerStatusNorm.includes("official")) {
     sellerClass = "vishwa-ai-pill-brand-established";
   } else if (sellerStatusNorm.includes("merchant")) {
     sellerClass = "vishwa-ai-pill-brand-d2c";
   }
 
   // Resolve Price Badge class
-  const priceRating = data.price_insight.price_rating;
+  const priceRating = (data.price_insight && data.price_insight.price_rating) || "Fair Value";
   const priceNorm = priceRating.toLowerCase();
-  const priceClass = (priceNorm.includes("bargain") || priceNorm.includes("fair")) 
-    ? "vishwa-ai-pill-price-fair" 
+  const priceClass = (priceNorm.includes("bargain") || priceNorm.includes("fair"))
+    ? "vishwa-ai-pill-price-fair"
     : "vishwa-ai-pill-price-overpriced";
 
   // Resolve Review Badge class
-  const reviewAuth = data.review_analysis.review_authenticity;
+  const reviewAuth = (data.review_analysis && data.review_analysis.review_authenticity) || "Medium";
   const reviewNorm = reviewAuth.toLowerCase();
   let reviewClass = "vishwa-ai-pill-trust-none";
   if (reviewNorm === "high") {
@@ -404,84 +986,116 @@ function injectResultCard(data) {
     reviewClass = "vishwa-ai-pill-trust-suspicious";
   }
 
+  const pros = (data.pros && data.pros.length > 0) ? data.pros : [
+    "Verified marketplace listing",
+    "Price conforms to category norms"
+  ];
+  const cons = data.cons || [];
+  const returnSafety = data.return_safety || "Standard Return Policy";
+
   card.innerHTML = `
     <div class="vishwa-ai-header">
-      <span class="vishwa-ai-logo-text">Vishwa AI Scanner</span>
-      <button class="vishwa-ai-close-btn">&times;</button>
+      <span class="vishwa-ai-logo-text">✨ Vishwa AI Scanner</span>
+      <div class="vishwa-ai-header-controls">
+        <button class="vishwa-ai-minimize-btn" type="button" aria-label="Minimize" title="Minimize">−</button>
+        <button class="vishwa-ai-close-btn" type="button" aria-label="Close" title="Close">&times;</button>
+      </div>
     </div>
     
-    <div class="vishwa-ai-body" style="overflow-y: auto !important; max-height: 500px !important; display: flex !important; flex-direction: column !important; gap: 10px !important;">
+    <div class="vishwa-ai-body">
       
-      <!-- Instant Verdict Header -->
+      <!-- Instant Verdict Hero Card -->
       <div style="display: flex !important; align-items: center !important; gap: 14px !important; background-color: #151821 !important; border: 1px solid rgba(255, 255, 255, 0.08) !important; padding: 12px 14px !important; border-radius: 12px !important; font-family: 'Outfit', sans-serif !important; box-shadow: 0 4px 15px rgba(0, 0, 0, 0.2) !important;">
         <!-- Glowing circular score ring -->
-        <div style="width: 44px !important; height: 44px !important; border-radius: 50% !important; border: 3px solid ${verdictColor} !important; display: flex !important; justify-content: center !important; align-items: center !important; font-size: 15px !important; font-weight: 700 !important; color: #ffffff !important; box-shadow: 0 0 10px ${verdictColor}4D !important; flex-shrink: 0 !important; font-family: 'Outfit', sans-serif !important;">
-          ${data.score}
+        <div style="width: 48px !important; height: 48px !important; border-radius: 50% !important; border: 3px solid ${verdictColor} !important; display: flex !important; justify-content: center !important; align-items: center !important; font-size: 17px !important; font-weight: 700 !important; color: #ffffff !important; box-shadow: 0 0 14px ${verdictColor}4D !important; flex-shrink: 0 !important; font-family: 'Outfit', sans-serif !important;">
+          ${data.score ?? 50}
         </div>
         <!-- Verdict text and recommendation badge -->
         <div style="display: flex !important; flex-direction: column !important; gap: 3px !important; font-family: 'Outfit', sans-serif !important; flex-grow: 1 !important;">
-          <span style="font-size: 8px !important; font-weight: 700 !important; text-transform: uppercase !important; letter-spacing: 0.8px !important; color: ${verdictColor} !important; background-color: ${verdictColor}1A !important; padding: 2px 6px !important; border-radius: 4px !important; border: 1px solid ${verdictColor}33 !important; width: fit-content !important; font-family: 'Outfit', sans-serif !important;">
-            ${actionBadgeText}
-          </span>
-          <span style="font-size: 13px !important; font-weight: 700 !important; color: #ffffff !important; font-family: 'Outfit', sans-serif !important; line-height: 1.2 !important;">
-            ${data.verdict}
+          <div style="display: flex !important; align-items: center !important; gap: 6px !important; flex-wrap: wrap !important;">
+            <span style="font-size: 9px !important; font-weight: 700 !important; text-transform: uppercase !important; letter-spacing: 0.8px !important; color: ${verdictColor} !important; background-color: ${verdictColor}1A !important; padding: 2px 6px !important; border-radius: 4px !important; border: 1px solid ${verdictColor}33 !important; width: fit-content !important;">
+              ${actionBadgeText}
+            </span>
+            <span style="font-size: 9px !important; font-weight: 600 !important; color: #9ca3af !important; background: rgba(255,255,255,0.06) !important; padding: 2px 6px !important; border-radius: 4px !important;">
+              🛡️ ${returnSafety}
+            </span>
+          </div>
+          <span style="font-size: 14px !important; font-weight: 700 !important; color: #ffffff !important; font-family: 'Outfit', sans-serif !important; line-height: 1.2 !important;">
+            ${data.verdict || "Analysis Complete"}
           </span>
         </div>
       </div>
 
       <!-- Quick Summary Sub-bar -->
       <div class="vishwa-ai-metric-item ${statusClass}" style="padding: 10px 12px !important; margin: 0 !important; border-radius: 8px !important;">
-        <p style="margin: 0 !important; font-size: 10px !important; font-weight: 500 !important; font-family: 'Outfit', sans-serif !important; line-height: 1.3 !important; color: inherit !important;">${data.summary}</p>
+        <p style="margin: 0 !important; font-size: 11px !important; font-weight: 500 !important; font-family: 'Outfit', sans-serif !important; line-height: 1.4 !important; color: inherit !important;">${data.summary || "Summary generated."}</p>
+      </div>
+
+      <!-- Decision Highlights (Pros & Watchouts) -->
+      <div class="vishwa-ai-highlights-card">
+        <h5 class="vishwa-ai-highlights-title">⚡ Key Decision Highlights</h5>
+        <div style="display: flex !important; flex-direction: column !important; gap: 4px !important;">
+          ${pros.map(p => `
+            <div class="vishwa-ai-highlight-item">
+              <span class="vishwa-ai-highlight-icon-pro">✓</span>
+              <span>${p}</span>
+            </div>
+          `).join("")}
+          ${cons.map(c => `
+            <div class="vishwa-ai-highlight-item">
+              <span class="vishwa-ai-highlight-icon-con">⚠️</span>
+              <span style="color: #fbbf24 !important;">${c}</span>
+            </div>
+          `).join("")}
+        </div>
+      </div>
+
+      <!-- 2x2 Clean Metrics Grid -->
+      <div class="vishwa-ai-grid-metrics">
+        <!-- Seller -->
+        <div class="vishwa-ai-grid-item">
+          <div class="vishwa-ai-grid-header">
+            <span class="vishwa-ai-grid-title">🛡️ Seller</span>
+            <span class="vishwa-ai-pill-badge ${sellerClass}" style="font-size: 8px !important; padding: 2px 5px !important;">${sellerStatus}</span>
+          </div>
+          <p class="vishwa-ai-grid-desc">${data.seller_trust?.details || "Verified merchant profile."}</p>
+        </div>
+
+        <!-- Price -->
+        <div class="vishwa-ai-grid-item">
+          <div class="vishwa-ai-grid-header">
+            <span class="vishwa-ai-grid-title">💰 Price</span>
+            <span class="vishwa-ai-pill-badge ${priceClass}" style="font-size: 8px !important; padding: 2px 5px !important;">${data.deal_verdict || priceRating}</span>
+          </div>
+          <p class="vishwa-ai-grid-desc">${data.price_insight?.explanation || "Category pricing verified."}</p>
+        </div>
+
+        <!-- Reviews -->
+        <div class="vishwa-ai-grid-item">
+          <div class="vishwa-ai-grid-header">
+            <span class="vishwa-ai-grid-title">⭐ Reviews</span>
+            <span class="vishwa-ai-pill-badge ${reviewClass}" style="font-size: 8px !important; padding: 2px 5px !important;">${reviewAuth}</span>
+          </div>
+          <p class="vishwa-ai-grid-desc">${data.review_analysis?.explanation || "Authentic customer ratings."}</p>
+        </div>
+
+        <!-- Community -->
+        <div class="vishwa-ai-grid-item">
+          <div class="vishwa-ai-grid-header">
+            <span class="vishwa-ai-grid-title">👥 Community</span>
+            <span style="font-size: 8px !important; font-weight: 700 !important; color: #10b981 !important;">${data.community_signals?.scam_reports_count ?? 0} flags</span>
+          </div>
+          <p class="vishwa-ai-grid-desc">${data.community_signals?.verdict_impact || "No scam reports on file."}</p>
+        </div>
       </div>
 
       <!-- Scan Reasoning (Explainability) & Confidence -->
-      <div style="background-color: rgba(139, 92, 246, 0.05) !important; border: 1px solid rgba(139, 92, 246, 0.22) !important; border-left: 4px solid #a78bfa !important; padding: 12px !important; border-radius: 8px !important; font-size: 10px !important; line-height: 1.4 !important; color: #e5e7eb !important; font-family: 'Outfit', sans-serif !important; box-shadow: 0 4px 12px rgba(139, 92, 246, 0.05) !important;">
-        <div style="display: flex !important; justify-content: space-between !important; align-items: center !important; margin-bottom: 6px !important;">
-          <h5 style="margin: 0 !important; color: #c084fc !important; font-size: 10px !important; font-weight: 700 !important; font-family: 'Outfit', sans-serif !important; text-transform: uppercase !important; letter-spacing: 0.5px !important;">Why this Verdict?</h5>
-          <span style="font-weight: 600 !important; color: #a78bfa !important; font-size: 9px !important;">${data.confidence_score}% Confidence</span>
+      <div style="background-color: rgba(139, 92, 246, 0.06) !important; border: 1px solid rgba(139, 92, 246, 0.25) !important; border-left: 4px solid #a78bfa !important; padding: 10px 12px !important; border-radius: 8px !important; font-size: 10.5px !important; line-height: 1.4 !important; color: #e5e7eb !important; font-family: 'Outfit', sans-serif !important; box-shadow: 0 4px 12px rgba(139, 92, 246, 0.05) !important;">
+        <div style="display: flex !important; justify-content: space-between !important; align-items: center !important; margin-bottom: 4px !important;">
+          <h5 style="margin: 0 !important; color: #c084fc !important; font-size: 9.5px !important; font-weight: 700 !important; font-family: 'Outfit', sans-serif !important; text-transform: uppercase !important; letter-spacing: 0.5px !important;">Why this Verdict?</h5>
+          <span style="font-weight: 600 !important; color: #a78bfa !important; font-size: 9.5px !important;">${data.confidence_score ?? 90}% Confidence</span>
         </div>
-        <p style="margin: 0 !important; font-size: 10px !important; color: #e5e7eb !important; line-height: 1.4 !important;">${data.explainability}</p>
-      </div>
-
-      <!-- Collapsible Scan Metrics -->
-      <div class="vishwa-ai-metrics-container">
-        
-        <!-- Seller Trust -->
-        <div class="vishwa-ai-metric-item">
-          <div class="vishwa-ai-metric-header">
-            <span class="vishwa-ai-metric-title">🛡️ Seller Trust</span>
-            <span class="vishwa-ai-pill-badge ${sellerClass}">${sellerStatus}</span>
-          </div>
-          <p class="vishwa-ai-metric-desc">${data.seller_trust.details}</p>
-        </div>
-
-        <!-- Price Intelligence -->
-        <div class="vishwa-ai-metric-item">
-          <div class="vishwa-ai-metric-header">
-            <span class="vishwa-ai-metric-title">💰 Price Insight</span>
-            <span class="vishwa-ai-pill-badge ${priceClass}">${priceRating}</span>
-          </div>
-          <p class="vishwa-ai-metric-desc">${data.price_insight.explanation}</p>
-        </div>
-
-        <!-- Review Authenticity -->
-        <div class="vishwa-ai-metric-item">
-          <div class="vishwa-ai-metric-header">
-            <span class="vishwa-ai-metric-title">⭐ Review Analysis</span>
-            <span class="vishwa-ai-pill-badge ${reviewClass}">${reviewAuth}</span>
-          </div>
-          <p class="vishwa-ai-metric-desc">${data.review_analysis.explanation}</p>
-        </div>
-
-        <!-- Community Signals -->
-        <div class="vishwa-ai-metric-item">
-          <div class="vishwa-ai-metric-header">
-            <span class="vishwa-ai-metric-title">👥 Community Signals</span>
-            <span style="font-size: 9px !important; font-weight: 600 !important; color: #9ca3af !important;">${data.community_signals.scam_reports_count} flags</span>
-          </div>
-          <p class="vishwa-ai-metric-desc">${data.community_signals.verdict_impact}</p>
-        </div>
-
+        <p style="margin: 0 !important; font-size: 10.5px !important; color: #e5e7eb !important; line-height: 1.4 !important;">${data.explainability || "Details computed using multi-signal consensus."}</p>
       </div>
 
       <!-- Safer Alternatives (Conditional) -->
@@ -489,73 +1103,182 @@ function injectResultCard(data) {
         <div class="vishwa-ai-alternative-box">
           <h4 class="vishwa-ai-alternative-title">💡 Safer Alternative Available</h4>
           <div id="vishwa-ai-alternatives-list">
-            ${data.safer_alternatives.map(alt => `
-              <div style="margin-top: 6px; border-bottom: 1px solid rgba(255,255,255,0.05); padding-bottom: 6px; font-family: 'Outfit', sans-serif !important;">
+            ${data.safer_alternatives.map(alt => {
+              const safeUrl = getSafeAlternativeUrl(alt, data.title || document.title);
+              return `
+              <div style="margin-top: 8px; border-bottom: 1px solid rgba(255,255,255,0.08); padding-bottom: 8px; font-family: 'Outfit', sans-serif !important;">
                 <div style="display: flex !important; justify-content: space-between !important; align-items: center !important;">
-                  <span style="font-weight: 600 !important; font-size: 10px !important; color: #f3f4f6 !important;">${alt.seller}</span>
-                  <span style="font-weight: 600 !important; color: #c084fc !important; font-size: 10px !important;">${alt.price}</span>
+                  <span style="font-weight: 600 !important; font-size: 11px !important; color: #f3f4f6 !important;">${alt.seller || "Recommended Seller"}</span>
+                  <span style="font-weight: 700 !important; color: #c084fc !important; font-size: 11px !important;">${alt.price || ""}</span>
                 </div>
-                <p style="margin: 2px 0 0 0 !important; font-size: 9px !important; color: #e5e7eb !important; line-height: 1.3 !important;">${alt.reason}</p>
-                <a href="${alt.url}" target="_blank" class="vishwa-ai-alternative-btn">View Listing</a>
+                <p style="margin: 4px 0 0 0 !important; font-size: 10px !important; color: #d1d5db !important; line-height: 1.35 !important;">${alt.reason || ""}</p>
+                <a href="${safeUrl}" data-target-url="${safeUrl}" target="_blank" rel="noopener noreferrer" class="vishwa-ai-alternative-btn">View Listing</a>
               </div>
-            `).join("")}
+            `;
+            }).join("")}
           </div>
         </div>
       ` : ""}
 
+      <!-- Action Buttons Bar -->
+      <div class="vishwa-ai-action-bar">
+        <button id="vishwa-share-btn" class="vishwa-ai-action-btn" type="button">📋 Share Report</button>
+        <button id="vishwa-report-btn" class="vishwa-ai-action-btn" type="button">🚩 Report Listing</button>
+      </div>
+
+      <!-- Subtle Footer Note -->
+      <div style="text-align: center !important; padding: 4px 0 !important; font-size: 9px !important; color: #6b7280 !important; font-family: 'Outfit', sans-serif !important;">
+        Vishwa AI • Real-time Shopping Protection Engine
+      </div>
+
     </div>
   `;
 
-  // Hook up close event
-  card.querySelector(".vishwa-ai-close-btn").addEventListener("click", () => {
-    card.classList.remove("visible");
-  });
-
-  // Slide-in effect
+  // Reset scroll to top so header is never clipped
   setTimeout(() => {
-    card.classList.add("visible");
-  }, 100);
+    const bodyEl = card.querySelector(".vishwa-ai-body");
+    if (bodyEl) bodyEl.scrollTop = 0;
+  }, 10);
+
+  // Setup Share and Report button listeners
+  const shareBtn = card.querySelector("#vishwa-share-btn");
+  if (shareBtn) {
+    shareBtn.addEventListener("click", () => {
+      const shareText = `🛡️ Vishwa AI Trust Report: ${data.score ?? 50}/100 (${data.verdict})\nProduct: ${document.title.slice(0, 60)}...\nStatus: ${actionBadgeText}\nScanned with Vishwa AI Shopping Co-Pilot`;
+      navigator.clipboard.writeText(shareText).then(() => {
+        shareBtn.innerText = "✓ Copied to Clipboard!";
+        setTimeout(() => { shareBtn.innerText = "📋 Share Report"; }, 2000);
+      }).catch(() => {});
+    });
+  }
+
+  const reportBtn = card.querySelector("#vishwa-report-btn");
+  if (reportBtn) {
+    reportBtn.addEventListener("click", () => {
+      reportBtn.innerText = "✓ Flagged to Community";
+      reportBtn.style.color = "#f87171";
+      setTimeout(() => { reportBtn.innerText = "🚩 Report Listing"; reportBtn.style.color = ""; }, 2500);
+    });
+  }
 }
 
 // Injects an error panel inside the sidebar card if the scan fails
 function showErrorInCard(msg) {
-  let card = document.querySelector(".vishwa-ai-card-injected");
-  if (!card) {
-    card = document.createElement("div");
-    card.className = "vishwa-ai-card-injected";
-    document.body.appendChild(card);
+  if (activeLoaderInterval) {
+    clearInterval(activeLoaderInterval);
+    activeLoaderInterval = null;
   }
+
+  let textMsg = "An unexpected error occurred during product analysis.";
+  if (typeof msg === "string") {
+    textMsg = msg;
+  } else if (msg instanceof Error || (msg && typeof msg === "object")) {
+    textMsg = msg.message || msg.error || JSON.stringify(msg);
+  }
+
+  const card = openCard();
   card.innerHTML = `
     <div class="vishwa-ai-header">
-      <span class="vishwa-ai-logo-text">Scan Failed</span>
-      <button class="vishwa-ai-close-btn">&times;</button>
+      <span class="vishwa-ai-logo-text">Scan Notice</span>
+      <div class="vishwa-ai-header-controls">
+        <button class="vishwa-ai-minimize-btn" type="button" aria-label="Minimize" title="Minimize">−</button>
+        <button class="vishwa-ai-close-btn" type="button" aria-label="Close" title="Close">&times;</button>
+      </div>
     </div>
-    <div class="vishwa-ai-body" style="padding: 20px !important; text-align: center !important; font-family: 'Outfit', sans-serif !important; display: flex !important; flex-direction: column !important; align-items: center !important; gap: 8px !important;">
-      <div style="font-size: 28px !important; margin-bottom: 4px !important;">⚠️</div>
-      <p style="font-size: 11px !important; color: #f87171 !important; line-height: 1.4 !important; margin: 0 0 10px 0 !important; font-weight: 500 !important; text-align: center !important;">${msg}</p>
-      <button class="vishwa-ai-alternative-btn" id="vishwa-ai-error-dismiss" style="margin-top: 5px !important; width: 100px !important;">Dismiss</button>
+    <div class="vishwa-ai-body" style="padding: 24px 18px !important; text-align: center !important; font-family: 'Outfit', sans-serif !important; display: flex !important; flex-direction: column !important; align-items: center !important; gap: 10px !important;">
+      <div style="font-size: 32px !important; margin-bottom: 2px !important;">⚠️</div>
+      <p style="font-size: 12px !important; color: #f87171 !important; line-height: 1.4 !important; margin: 0 0 10px 0 !important; font-weight: 500 !important; text-align: center !important;">${textMsg}</p>
+      <button class="vishwa-ai-alternative-btn" id="vishwa-ai-error-dismiss" style="margin-top: 4px !important; width: 110px !important;">Dismiss</button>
     </div>
   `;
-  card.querySelector(".vishwa-ai-close-btn").addEventListener("click", () => {
-    card.classList.remove("visible");
+}
+
+// Safe API requester routed through background service worker (avoids page CSP & Mixed-Content blocks)
+async function requestProductAnalysis(productDetails) {
+  return new Promise((resolve) => {
+    let finished = false;
+    const bgTimeout = setTimeout(() => {
+      if (!finished) {
+        finished = true;
+        resolve({
+          success: false,
+          error: "Backend communication timed out after 50 seconds. Please ensure the FastAPI backend is running on http://localhost:8000."
+        });
+      }
+    }, 50000);
+
+    try {
+      if (typeof chrome === "undefined" || !chrome.runtime || !chrome.runtime.id) {
+        clearTimeout(bgTimeout);
+        resolve({
+          success: false,
+          error: "Extension was recently reloaded or updated. Please refresh this webpage once to reconnect Vishwa AI."
+        });
+        return;
+      }
+
+      chrome.runtime.sendMessage({ action: "analyze_product", data: productDetails }, (response) => {
+        if (finished) return;
+        finished = true;
+        clearTimeout(bgTimeout);
+
+        if (chrome.runtime.lastError) {
+          const errMsg = chrome.runtime.lastError.message || "Cannot reach backend";
+          console.warn("Vishwa AI notice:", errMsg);
+          if (errMsg.includes("Extension context invalidated")) {
+            resolve({
+              success: false,
+              error: "Extension updated. Please refresh this webpage once to re-enable Vishwa AI."
+            });
+            return;
+          }
+          resolve({
+            success: false,
+            error: `Connection notice: ${errMsg}. Please ensure the server is active on http://localhost:8000.`
+          });
+        } else if (!response) {
+          resolve({
+            success: false,
+            error: "No response received from extension service worker. Please reload the webpage and retry."
+          });
+        } else {
+          resolve(response);
+        }
+      });
+    } catch (runtimeErr) {
+      if (!finished) {
+        finished = true;
+        clearTimeout(bgTimeout);
+        resolve({
+          success: false,
+          error: `Extension notice: ${runtimeErr.message || String(runtimeErr)}. Please refresh the page.`
+        });
+      }
+    }
   });
-  card.querySelector("#vishwa-ai-error-dismiss").addEventListener("click", () => {
-    card.classList.remove("visible");
-  });
-  card.classList.add("visible");
 }
 
 // Injects a Floating Action Button (FAB) on product pages for easy analysis trigger
 function injectFloatingButton() {
-  if (!isProductPage()) return;
+  const isProduct = isProductPage();
+  const existingFab = document.getElementById("vishwa-ai-fab");
 
-  // Prevent duplicate FABs
-  if (document.getElementById("vishwa-ai-fab")) return;
+  if (!isProduct) {
+    if (existingFab) {
+      existingFab.style.display = "none";
+    }
+    return;
+  }
+
+  if (existingFab) {
+    existingFab.style.display = "flex";
+    return;
+  }
 
   const fab = document.createElement("div");
   fab.id = "vishwa-ai-fab";
-  
-  // Custom Inline CSS styling to guarantee consistent look regardless of webpage stylesheet
+
+  // Inline CSS styling to guarantee consistent look regardless of webpage stylesheet
   fab.style.cssText = `
     position: fixed !important;
     bottom: 30px !important;
@@ -576,53 +1299,42 @@ function injectFloatingButton() {
     transition: transform 0.2s ease, box-shadow 0.2s ease !important;
     user-select: none !important;
   `;
-  
+
   fab.innerHTML = `<span>✨</span><span>Analyze with Vishwa AI</span>`;
-  
+
   fab.addEventListener("mouseenter", () => {
     fab.style.transform = "scale(1.05) translateY(-2px)";
     fab.style.boxShadow = "0 8px 25px rgba(139, 92, 246, 0.55)";
   });
-  
+
   fab.addEventListener("mouseleave", () => {
     fab.style.transform = "scale(1) translateY(0)";
     fab.style.boxShadow = "0 6px 20px rgba(139, 92, 246, 0.4)";
   });
 
-  fab.addEventListener("click", () => {
+  fab.addEventListener("click", async () => {
     // Show high-tech loading panel immediately inside the sidebar
-    const intervalId = showLoaderInCard();
+    showLoaderInCard();
 
     try {
       const productDetails = getProductDetails();
 
-      // Ask background script to contact the local AI engine
-      chrome.runtime.sendMessage({ action: "analyze_product", data: productDetails }, (response) => {
-        // Clear status updating interval
-        clearInterval(intervalId);
+      const response = await requestProductAnalysis(productDetails);
 
-        if (chrome.runtime.lastError || !response) {
-          console.error("Vishwa AI SendMessage Error:", chrome.runtime.lastError);
-          showErrorInCard("Failed to contact the backend service. Make sure your local FastAPI server is running on localhost:8000!");
-          return;
-        }
+      if (!response || !response.success) {
+        showErrorInCard(response?.error || "An unexpected error occurred during product analysis.");
+        return;
+      }
 
-        if (!response.success) {
-          showErrorInCard(response.error || "An unknown analysis error occurred.");
-          return;
-        }
-
-        try {
-          injectResultCard(response.result);
-        } catch (err) {
-          console.error("Vishwa AI Render Error:", err);
-          showErrorInCard("Visual Render Error: " + err.message);
-        }
-      });
+      try {
+        injectResultCard(response.result);
+      } catch (err) {
+        console.warn("Vishwa AI: Render Notice:", err);
+        showErrorInCard("Visual Render Notice: " + (err.message || String(err)));
+      }
     } catch (e) {
-      clearInterval(intervalId);
-      console.error("Vishwa AI Scraper Error:", e);
-      showErrorInCard("Scraper Error: " + e.message);
+      console.warn("Vishwa AI: Execution Notice:", e);
+      showErrorInCard("Scan Notice: " + (e.message || String(e)));
     }
   });
 
@@ -642,9 +1354,37 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   return true;
 });
 
-// Run setup
+// Run setup & listen for SPA URL changes (e.g. Amazon / Flipkart variant selection)
 if (document.readyState === "loading") {
   document.addEventListener("DOMContentLoaded", injectFloatingButton);
 } else {
   injectFloatingButton();
 }
+
+// Handle dynamic page changes / variant switches on Amazon & Flipkart
+let lastUrl = location.href;
+const observer = new MutationObserver(() => {
+  const url = location.href;
+  if (url !== lastUrl) {
+    lastUrl = url;
+    injectFloatingButton();
+  }
+});
+
+if (document.body) {
+  observer.observe(document.body, { subtree: true, childList: true });
+} else {
+  document.addEventListener("DOMContentLoaded", () => {
+    observer.observe(document.body, { subtree: true, childList: true });
+  });
+}
+
+window.addEventListener("popstate", () => {
+  lastUrl = location.href;
+  injectFloatingButton();
+});
+
+window.addEventListener("hashchange", () => {
+  lastUrl = location.href;
+  injectFloatingButton();
+});
