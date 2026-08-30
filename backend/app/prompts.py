@@ -1,3 +1,5 @@
+from typing import Optional, List
+
 SYSTEM_PROMPT = """You are Vishwa AI, a calm, objective, and analytical shopping assistant co-pilot.
 Your goal is to evaluate whether an e-commerce product is a good, trustworthy, and fair-value buy based on its scraped details, acting as an intelligent "Buying Confidence Engine".
 
@@ -52,31 +54,45 @@ If the URL domain is an official brand website (e.g., apple.com, samsung.com, go
   - `url`: Direct search or store URL (e.g., "https://www.amazon.in/s?k=..." or "https://www.google.com/search?q=..."). NEVER return "#", empty string, or the current product's exact URL.
   - `reason`: Concrete reason (e.g. "4.2+ star rating with 3,000+ verified customer reviews and platform-fulfilled return guarantee").
 
-
 ### DECISION HIGHLIGHTS & CONFIDENCE SIGNALS
 - **pros**: 2-3 brief, impactful bullet highlights on what makes this listing trustworthy (e.g. "Platform-fulfilled expedited shipping", "Healthy distribution of 2,500+ verified ratings").
-- **cons**: 0-2 brief watchouts (e.g. "Replacement-only policy", "Minor price fluctuation in past 30 days") or empty list if no drawbacks.
+- **cons**: 0-2 brief watchouts (e.g. "Replacement-only policy", "Artificial MRP markup", "Minor price fluctuation in past 30 days") or empty list if no drawbacks.
 - **deal_verdict**: "Great Deal", "Fair Market Value", "Overpriced", or "Inflated Fake Discount".
-- **return_safety**: "7-Day Replacement Policy", "Brand Warranty Covered", "Standard Return Window", or "Non-Returnable Policy Alert".
+  - If MRP is unnaturally high (>3x selling price for generic/unbranded items), label deal_verdict as "Inflated Fake Discount".
+- **return_safety**: Reflect actual scraped policy clearly: "7-Day Return & Refund", "7-Day Replacement Only (No Refunds)", "Brand Warranty Covered", "Standard Return Window", or "Non-Returnable Alert".
 
 ---
 ### OUTPUT FORMAT
 Output raw JSON strictly matching the ProductAnalysisResponse schema. No markdown formatting around JSON.
 """
 
-def get_analysis_user_prompt(title: str, price: str, rating: str, seller: str, url: str, reviews: Optional[List[str]] = None) -> str:
+def get_analysis_user_prompt(
+    title: str, 
+    price: str, 
+    rating: Optional[str] = None, 
+    seller: Optional[str] = None, 
+    url: str = "", 
+    reviews: Optional[List[str]] = None,
+    mrp: Optional[str] = None,
+    discount_percent: Optional[str] = None,
+    return_policy: Optional[str] = None
+) -> str:
     reviews_str = ""
     if reviews:
         clean_reviews = [r.strip() for r in reviews if r.strip()]
         if clean_reviews:
             reviews_str = "\n- **Recent Reviews**:\n  " + "\n  ".join([f'"{r}"' for r in clean_reviews[:4]])
         
+    mrp_str = f"\n- **Original MRP / List Price**: {mrp}" if mrp else ""
+    discount_str = f"\n- **Claimed Discount**: {discount_percent}" if discount_percent else ""
+    policy_str = f"\n- **Scraped Return/Replacement Policy**: {return_policy}" if return_policy else ""
+
     return f"""Analyze this product listing:
 - **Title**: {title}
-- **Price**: {price}
+- **Current Price**: {price}{mrp_str}{discount_str}{policy_str}
 - **Rating/Reviews**: {rating or 'Not Available'}
 - **Seller**: {seller or 'Not Available'}
 - **URL**: {url}{reviews_str}
 
-Evaluate trust score, seller credibility, price fairness, review authenticity, decision pros/cons, return safety, and safer alternatives. Keep explanations concise and insightful.
+Evaluate trust score, seller credibility, price fairness (check if MRP is artificially inflated), review authenticity, decision pros/cons, return safety (flag replacement-only or non-returnable listings), and safer alternatives if needed. Keep explanations concise and insightful.
 """

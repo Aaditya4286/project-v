@@ -77,6 +77,42 @@ function scrapeAmazon() {
     } catch (e) { }
   }
 
+  // Scrape Amazon Strikethrough MRP
+  const mrpSelectors = [
+    "span.a-price.a-text-price span.a-offscreen",
+    "#basis-price",
+    "#listPrice",
+    "span.basisPrice .a-offscreen",
+    "span.a-text-price"
+  ];
+  let mrp = "";
+  for (const selector of mrpSelectors) {
+    const el = document.querySelector(selector);
+    if (el && el.innerText && el.innerText.trim()) {
+      mrp = el.innerText.trim();
+      break;
+    }
+  }
+
+  // Scrape Amazon Discount Percent
+  let discount_percent = "";
+  const discountEl = document.querySelector("span.savingsPercentage") || 
+    document.querySelector(".reinventPriceSavingsPercentageMargin") ||
+    document.querySelector(".priceBlockSavingsString");
+  if (discountEl && discountEl.innerText) {
+    discount_percent = discountEl.innerText.trim();
+  }
+
+  // Scrape Amazon Return / Replacement Policy
+  let return_policy = "";
+  const returnEl = document.querySelector("#RETURNS_POLICY a") || 
+    document.querySelector("#productSupportAndReturnPolicy_feature_div") ||
+    document.querySelector("#icon-farm-return-policy a") ||
+    document.querySelector("[data-feature='returns']");
+  if (returnEl && returnEl.innerText) {
+    return_policy = returnEl.innerText.trim();
+  }
+
   // Fallback price logic if no offscreen text was found
   if (!price) {
     const whole = document.querySelector(".a-price-whole")?.innerText?.trim();
@@ -86,12 +122,13 @@ function scrapeAmazon() {
     }
   }
 
-  if (!price) {
+  if (!price || price === "Check on page") {
     const ogPrice = document.querySelector("meta[property='og:price:amount']")?.getAttribute("content");
     if (ogPrice) {
       price = `₹${ogPrice}`;
     } else {
-      price = "Check on page";
+      const match = (document.querySelector("#centerCol, #buybox, #desktop_unifiedPrice")?.innerText || document.body.innerText).match(/(?:₹|\$|€|£|Rs\.?|INR)\s*([0-9,]+(?:\.[0-9]{2})?)/i);
+      price = match ? match[0] : "Check on page";
     }
   }
 
@@ -126,7 +163,7 @@ function scrapeAmazon() {
     }
   });
 
-  return { title, price, rating, seller, url: window.location.href, reviews };
+  return { title, price, mrp, discount_percent, return_policy, rating, seller, url: window.location.href, reviews };
 }
 
 function scrapeFlipkart() {
@@ -151,7 +188,7 @@ function scrapeFlipkart() {
     title = document.title.replace(/flipkart\.[a-z.]+/gi, "").replace(/\| Flipkart/gi, "").trim() || "Flipkart Product";
   }
 
-  // 2. Scrape Price
+  // 2. Scrape Price with deep heuristic fallback
   const priceSelectors = [
     "div.Nx9bqj.CxhGGd",
     "div.Nx9bqj",
@@ -159,18 +196,82 @@ function scrapeFlipkart() {
     "div._30jeq3",
     "div._25b18c ._30jeq3",
     "div._25b18c",
+    "[class*='Nx9bqj']",
     "meta[property='og:price:amount']"
   ];
   let price = "";
   for (const sel of priceSelectors) {
     const el = safeQuerySelector(sel);
     if (el) {
-      price = (el.getAttribute("content") ? "₹" + el.getAttribute("content") : el.innerText || "").trim();
-      if (price) break;
+      const txt = (el.getAttribute("content") ? "₹" + el.getAttribute("content") : el.innerText || "").trim();
+      if (txt && /₹\s*[0-9,]+/.test(txt)) {
+        price = txt;
+        break;
+      }
     }
   }
-  if (!price) {
-    price = "Check on page";
+
+  // Deep regex scan fallback if still not found
+  if (!price || price === "Check on page") {
+    const priceMatch = (document.querySelector("div._25b18c, div.row, div._1AtVbE")?.innerText || document.body.innerText).match(/(?:₹|Rs\.?|INR)\s*([0-9,]+)/i);
+    if (priceMatch) {
+      price = `₹${priceMatch[1]}`;
+    } else {
+      price = "Check on page";
+    }
+  }
+
+  // 2b. Scrape Original Strikethrough MRP
+  const mrpSelectors = [
+    "div.yRaY8j",
+    "div._3I9_wc._2p65J2",
+    "div._3I9_wc",
+    "span._2I90gr",
+    "[class*='yRaY8j']",
+    "div._2p65J2"
+  ];
+  let mrp = "";
+  for (const sel of mrpSelectors) {
+    const el = safeQuerySelector(sel);
+    if (el && el.innerText && el.innerText.trim()) {
+      mrp = el.innerText.trim();
+      break;
+    }
+  }
+
+  // 2c. Scrape Claimed Discount Percent
+  const discountSelectors = [
+    "div.UkUFwK span",
+    "div._3Ay6Sb span",
+    "div.UkUFwK",
+    "[class*='UkUFwK']"
+  ];
+  let discount_percent = "";
+  for (const sel of discountSelectors) {
+    const el = safeQuerySelector(sel);
+    if (el && el.innerText && el.innerText.trim()) {
+      discount_percent = el.innerText.trim();
+      break;
+    }
+  }
+
+  // 2d. Scrape Return & Replacement Policy
+  const policySelectors = [
+    "li._3_kXfU",
+    "div._2mjMLX",
+    "div.f5038_",
+    "[class*='_2mjMLX']"
+  ];
+  let return_policy = "";
+  for (const sel of policySelectors) {
+    const el = safeQuerySelector(sel);
+    if (el && el.innerText && /return|replacement|refund|delivery/i.test(el.innerText)) {
+      return_policy = el.innerText.trim();
+      break;
+    }
+  }
+  if (!return_policy && document.body.innerText.includes("Open Box Delivery")) {
+    return_policy = "Open Box Delivery Eligible";
   }
 
   // 3. Scrape Rating & Reviews Count
@@ -218,7 +319,7 @@ function scrapeFlipkart() {
     }
   });
 
-  return { title, price, rating, seller, url: window.location.href, reviews };
+  return { title, price, mrp, discount_percent, return_policy, rating, seller, url: window.location.href, reviews };
 }
 
 function scrapeMyntra() {
@@ -464,6 +565,9 @@ function scrapeGeneric() {
   return {
     title: title || "Unknown Product",
     price: price || "Price not found",
+    mrp: "",
+    discount_percent: "",
+    return_policy: "Standard Store Return Policy",
     rating: rating || "No ratings yet",
     seller: seller || "Verified Merchant",
     url: window.location.href,
@@ -992,6 +1096,10 @@ function injectResultCard(data) {
   ];
   const cons = data.cons || [];
   const returnSafety = data.return_safety || "Standard Return Policy";
+  const productTitle = (data.title || document.querySelector("h1")?.innerText || document.title || "Product Listing")
+    .replace(/flipkart\.[a-z.]+|amazon\.[a-z.]+|myntra\.[a-z.]+|ajio\.[a-z.]+|\| Flipkart|\| Amazon/gi, "")
+    .replace(/\s+/g, " ")
+    .trim();
 
   card.innerHTML = `
     <div class="vishwa-ai-header">
@@ -1003,6 +1111,14 @@ function injectResultCard(data) {
     </div>
     
     <div class="vishwa-ai-body">
+
+      <!-- Audited Product Name Banner -->
+      <div style="background: rgba(255, 255, 255, 0.04) !important; border: 1px solid rgba(255, 255, 255, 0.08) !important; border-left: 3px solid #8b5cf6 !important; border-radius: 8px !important; padding: 7px 10px !important; margin: 0 0 10px 0 !important; font-family: 'Outfit', sans-serif !important;">
+        <div style="font-size: 8.5px !important; font-weight: 700 !important; color: #a78bfa !important; text-transform: uppercase !important; letter-spacing: 0.6px !important; margin-bottom: 2px !important;">AUDITED PRODUCT</div>
+        <div style="font-size: 11.5px !important; font-weight: 600 !important; color: #f3f4f6 !important; line-height: 1.35 !important; overflow: hidden !important; text-overflow: ellipsis !important; display: -webkit-box !important; -webkit-line-clamp: 2 !important; -webkit-box-orient: vertical !important;" title="${productTitle}">
+          ${productTitle}
+        </div>
+      </div>
       
       <!-- Instant Verdict Hero Card -->
       <div style="display: flex !important; align-items: center !important; gap: 14px !important; background-color: #151821 !important; border: 1px solid rgba(255, 255, 255, 0.08) !important; padding: 12px 14px !important; border-radius: 12px !important; font-family: 'Outfit', sans-serif !important; box-shadow: 0 4px 15px rgba(0, 0, 0, 0.2) !important;">
@@ -1144,10 +1260,10 @@ function injectResultCard(data) {
   const shareBtn = card.querySelector("#vishwa-share-btn");
   if (shareBtn) {
     shareBtn.addEventListener("click", () => {
-      const shareText = `🛡️ Vishwa AI Trust Report: ${data.score ?? 50}/100 (${data.verdict})\nProduct: ${document.title.slice(0, 60)}...\nStatus: ${actionBadgeText}\nScanned with Vishwa AI Shopping Co-Pilot`;
+      const shareText = `🛡️ Vishwa AI Trust Audit: ${data.score ?? 50}/100 (${data.verdict})\nProduct: ${document.title.slice(0, 65)}...\nStatus: ${actionBadgeText}\nSafety Terms: ${data.return_safety || 'Standard'}\nCheck listing safety with Vishwa AI: https://chromewebstore.google.com/detail/vishwa-ai-ai-shopping-co/foknoalhhalbldmilnjphkpolaibpgkd`;
       navigator.clipboard.writeText(shareText).then(() => {
         shareBtn.innerText = "✓ Copied to Clipboard!";
-        setTimeout(() => { shareBtn.innerText = "📋 Share Report"; }, 2000);
+        setTimeout(() => { shareBtn.innerText = "📋 Share Report"; }, 2500);
       }).catch(() => {});
     });
   }
@@ -1155,11 +1271,28 @@ function injectResultCard(data) {
   const reportBtn = card.querySelector("#vishwa-report-btn");
   if (reportBtn) {
     reportBtn.addEventListener("click", () => {
-      reportBtn.innerText = "✓ Flagged to Community";
-      reportBtn.style.color = "#f87171";
-      setTimeout(() => { reportBtn.innerText = "🚩 Report Listing"; reportBtn.style.color = ""; }, 2500);
+      chrome.runtime.sendMessage({
+        action: "report_listing",
+        data: {
+          url: window.location.href,
+          title: document.title,
+          seller: data.seller_trust?.details || "Merchant",
+          reason: "Community Scam / Suspicious Listing Flag"
+        }
+      }, () => {
+        reportBtn.innerText = "✓ Flagged to Community";
+        reportBtn.style.color = "#f87171";
+        setTimeout(() => { reportBtn.innerText = "🚩 Report Listing"; reportBtn.style.color = ""; }, 2500);
+      });
     });
   }
+
+  // Automatically sync extension toolbar icon badge with this tab's score
+  chrome.runtime.sendMessage({
+    action: "update_badge",
+    score: data.score,
+    trust_level: data.trust_level
+  });
 }
 
 // Injects an error panel inside the sidebar card if the scan fails

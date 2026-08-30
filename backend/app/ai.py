@@ -23,6 +23,44 @@ logger = logging.getLogger("vishwa-ai")
 _ANALYSIS_CACHE: Dict[str, Tuple[float, ProductAnalysisResponse]] = {}
 CACHE_TTL_SECONDS = 600
 
+# Telemetry and Community Flags In-Memory Stores
+_EVENT_LOGS: List[Dict[str, Any]] = []
+_LISTING_REPORTS: List[Dict[str, Any]] = []
+_SCAM_FLAGS_BY_URL: Dict[str, int] = {}
+
+def record_event(event_data: Dict[str, Any]) -> None:
+    """Logs client telemetry events (installs, scans, badge clicks)."""
+    event_data["server_timestamp"] = time.time()
+    _EVENT_LOGS.append(event_data)
+    if len(_EVENT_LOGS) > 5000:
+        del _EVENT_LOGS[:1000]
+
+def record_listing_report(report_data: Dict[str, Any]) -> int:
+    """Stores user-submitted listing scam/fake reports and returns total flags for this URL."""
+    report_data["server_timestamp"] = time.time()
+    _LISTING_REPORTS.append(report_data)
+    url_key = report_data.get("url", "").split("?")[0].lower()
+    _SCAM_FLAGS_BY_URL[url_key] = _SCAM_FLAGS_BY_URL.get(url_key, 0) + 1
+    return _SCAM_FLAGS_BY_URL[url_key]
+
+def get_scam_flags_for_url(url: str) -> int:
+    """Retrieves total community scam flags reported for this product URL."""
+    url_key = url.split("?")[0].lower()
+    return _SCAM_FLAGS_BY_URL.get(url_key, 0)
+
+def get_analytics_summary() -> Dict[str, Any]:
+    """Generates an executive overview for the admin dashboard."""
+    total_scans = sum(1 for e in _EVENT_LOGS if e.get("event_type") == "scan")
+    total_installs = sum(1 for e in _EVENT_LOGS if e.get("event_type") == "install")
+    return {
+        "total_events": len(_EVENT_LOGS),
+        "total_scans": total_scans,
+        "total_installs": total_installs,
+        "total_reports": len(_LISTING_REPORTS),
+        "recent_reports": _LISTING_REPORTS[-20:],
+        "recent_events": _EVENT_LOGS[-30:]
+    }
+
 def _get_cache_key(url: str, title: str) -> str:
     # Clean URL query tracking params for stable cache keys
     try:
@@ -89,15 +127,18 @@ def build_alternative_url(alt_seller: str, title: str, current_url: str, raw_url
     if "croma" in seller_lower or "croma" in current_lower:
         return f"https://www.croma.com/searchB?q={urllib.parse.quote_plus(keywords)}"
 
-    # 3. Amazon platform search (with 4-Star & Up filter and Review-Rank sort for curated alternatives)
+    # 3. Amazon platform search (with 4-Star & Up filter, Review-Rank sort, and affiliate monetization tag)
     if "amazon" in seller_lower or "amazon" in current_lower:
         domain = "amazon.in" if ".in" in current_lower else "amazon.com"
+        tag = os.getenv("AMAZON_AFFILIATE_TAG", "vishwaai-21")
         # rh=p_72:1318476031 filters for 4+ Star ratings on Amazon India
-        return f"https://www.{domain}/s?k={urllib.parse.quote_plus(keywords)}&rh=p_72%3A1318476031&s=review-rank"
+        return f"https://www.{domain}/s?k={urllib.parse.quote_plus(keywords)}&rh=p_72%3A1318476031&s=review-rank&tag={tag}"
 
-    # 4. Flipkart platform search (sorted by popularity)
+    # 4. Flipkart platform search (sorted by popularity with optional affiliate tracking ID)
     if "flipkart" in seller_lower or "flipkart" in current_lower:
-        return f"https://www.flipkart.com/search?q={urllib.parse.quote_plus(keywords)}&sort=popularity"
+        affid = os.getenv("FLIPKART_AFFILIATE_ID", "")
+        aff_param = f"&affid={affid}" if affid else ""
+        return f"https://www.flipkart.com/search?q={urllib.parse.quote_plus(keywords)}&sort=popularity{aff_param}"
 
     # 5. Universal verified search for the brand/seller
     search_query = f"{keywords} official buy".strip()
@@ -141,9 +182,17 @@ def sanitize_and_enrich_response(
             )
         response.safer_alternatives = enriched_alts
 
+    response.title = title
     return response
 
-def analyze_product_with_mock(title: str, price: str, url: str = "") -> ProductAnalysisResponse:
+def analyze_product_with_mock(
+    title: str, 
+    price: str, 
+    url: str = "",
+    mrp: Optional[str] = None,
+    discount_percent: Optional[str] = None,
+    return_policy: Optional[str] = None
+) -> ProductAnalysisResponse:
     """Fallback mock analysis for testing without API keys."""
     logger.warning("Using Mock AI engine. Provide GEMINI_API_KEY or OPENAI_API_KEY in .env for real AI responses.")
     
@@ -156,15 +205,41 @@ def analyze_product_with_mock(title: str, price: str, url: str = "") -> ProductA
     review_authenticity = "High"
     authenticity_explanation = "Review patterns indicate a natural distribution and verified purchases."
 
+    deal_verdict = "Fair Market Value"
+    if mrp and price:
+        try:
+            import re
+            mrp_num = float(re.sub(r'[^\d.]', '', mrp) or 0)
+            price_num = float(re.sub(r'[^\d.]', '', price) or 0)
+            if mrp_num > price_num * 3.5 and price_num > 0:
+                deal_verdict = "Inflated Fake Discount"
+                warning_flags.append(f"Artificial MRP inflation detected: {mrp} marked down to {price}.")
+                score -= 15
+        except Exception:
+            pass
+
+    return_safety = "Standard 7-Day Return Policy"
+    if return_policy:
+        if "replacement only" in return_policy.lower():
+            return_safety = "7-Day Replacement Only (No Refunds)"
+            warning_flags.append("Replacement only - seller does not issue monetary refunds.")
+            score -= 5
+        elif "non-returnable" in return_policy.lower() or "no return" in return_policy.lower():
+            return_safety = "Non-Returnable Alert"
+            warning_flags.append("Non-returnable item. Inspect carefully before purchasing.")
+            score -= 20
+        else:
+            return_safety = return_policy
+
     if "refurbished" in title_lower or "renewed" in title_lower:
-        score = 65
+        score = min(score, 65)
         verdict = "Proceed with Caution"
         warning_flags.append("Renewed/Refurbished item - verify warranty details.")
         fake_review_score = 30
         review_authenticity = "Medium"
         authenticity_explanation = "Minor review spikes detected, but mostly verified purchases."
     elif "generic" in title_lower or "unbranded" in title_lower:
-        score = 45
+        score = min(score, 45)
         verdict = "Avoid"
         warning_flags.append("Generic or unbranded item with high risk of low quality.")
         fake_review_score = 65
@@ -207,11 +282,11 @@ def analyze_product_with_mock(title: str, price: str, url: str = "") -> ProductA
         pros=[
             "Platform-fulfilled logistics channel" if trust_level == "Safe" else "Marketplace listing active",
             "Price checks within expected category limits",
-            "Standard consumer protection policies active"
+            "Consumer protection policies active"
         ],
-        cons=[] if trust_level == "Safe" else ["Third-party seller with limited platform tenure"],
-        deal_verdict="Fair Market Value" if score > 60 else "Overpriced",
-        return_safety="Standard 7-Day Return Policy",
+        cons=warning_flags or ([] if trust_level == "Safe" else ["Third-party seller with limited platform tenure"]),
+        deal_verdict=deal_verdict,
+        return_safety=return_safety,
         seller_trust=SellerTrustInfo(
             score=90 if trust_level == "Safe" else 50,
             status="Verified Merchant" if trust_level == "Safe" else "Unverified Seller",
@@ -235,7 +310,16 @@ def analyze_product_with_mock(title: str, price: str, url: str = "") -> ProductA
     )
 
 def analyze_product_with_gemini(
-    title: str, price: str, rating: Optional[str], seller: Optional[str], url: str, api_key: str, reviews: Optional[List[str]] = None
+    title: str, 
+    price: str, 
+    rating: Optional[str], 
+    seller: Optional[str], 
+    url: str, 
+    api_key: str, 
+    reviews: Optional[List[str]] = None,
+    mrp: Optional[str] = None,
+    discount_percent: Optional[str] = None,
+    return_policy: Optional[str] = None
 ) -> ProductAnalysisResponse:
     # pyrefly: ignore [missing-import]
     from google import genai
@@ -247,11 +331,21 @@ def analyze_product_with_gemini(
     if not keys:
         raise ValueError("No valid Gemini API key provided.")
 
-    user_prompt = get_analysis_user_prompt(title, price, rating, seller, url, reviews)
+    user_prompt = get_analysis_user_prompt(
+        title=title, 
+        price=price, 
+        rating=rating, 
+        seller=seller, 
+        url=url, 
+        reviews=reviews,
+        mrp=mrp,
+        discount_percent=discount_percent,
+        return_policy=return_policy
+    )
     logger.info("Executing Gemini AI Analysis...")
     
-    # Priority list of current high-speed models
-    models_to_try = ['gemini-2.5-flash', 'gemini-3.5-flash', 'gemini-flash-latest']
+    # Ultra-low latency models (gemini-3.1-flash-lite delivers ~2.5s generation)
+    models_to_try = ['gemini-3.1-flash-lite', 'gemini-3.5-flash-lite']
     last_error = None
 
     for active_key in keys:
@@ -264,8 +358,7 @@ def analyze_product_with_gemini(
                     system_instruction=SYSTEM_PROMPT,
                     response_mime_type="application/json",
                     response_schema=ProductAnalysisResponse,
-                    temperature=0.1,
-                    thinking_config=types.ThinkingConfig(thinking_budget=0)
+                    temperature=0.1
                 )
 
                 response = client.models.generate_content(
@@ -304,13 +397,32 @@ def analyze_product_with_gemini(
         raise last_error
 
 def analyze_product_with_openai(
-    title: str, price: str, rating: Optional[str], seller: Optional[str], url: str, api_key: str, reviews: Optional[List[str]] = None
+    title: str, 
+    price: str, 
+    rating: Optional[str], 
+    seller: Optional[str], 
+    url: str, 
+    api_key: str, 
+    reviews: Optional[List[str]] = None,
+    mrp: Optional[str] = None,
+    discount_percent: Optional[str] = None,
+    return_policy: Optional[str] = None
 ) -> ProductAnalysisResponse:
     # pyrefly: ignore [missing-import]
     from openai import OpenAI
     
     client = OpenAI(api_key=api_key)
-    user_prompt = get_analysis_user_prompt(title, price, rating, seller, url, reviews)
+    user_prompt = get_analysis_user_prompt(
+        title=title, 
+        price=price, 
+        rating=rating, 
+        seller=seller, 
+        url=url, 
+        reviews=reviews,
+        mrp=mrp,
+        discount_percent=discount_percent,
+        return_policy=return_policy
+    )
     
     response = client.beta.chat.completions.parse(
         model="gpt-4o-mini",
@@ -327,14 +439,28 @@ def analyze_product_with_openai(
         raise ValueError("OpenAI failed to return structured product analysis response.")
     return sanitize_and_enrich_response(parsed, title, seller, url)
 
-def run_analysis(title: str, price: str, rating: Optional[str], seller: Optional[str], url: str, reviews: Optional[List[str]] = None) -> ProductAnalysisResponse:
+def run_analysis(
+    title: str, 
+    price: str, 
+    rating: Optional[str] = None, 
+    seller: Optional[str] = None, 
+    url: str = "", 
+    reviews: Optional[List[str]] = None,
+    mrp: Optional[str] = None,
+    discount_percent: Optional[str] = None,
+    return_policy: Optional[str] = None
+) -> ProductAnalysisResponse:
     # 0. Check In-Memory TTL Cache for instant (<5ms) responses
     cache_key = _get_cache_key(url, title)
     now = time.time()
+    community_flags = get_scam_flags_for_url(url)
+    
     if cache_key in _ANALYSIS_CACHE:
         timestamp, cached_res = _ANALYSIS_CACHE[cache_key]
         if now - timestamp < CACHE_TTL_SECONDS:
             logger.info(f"Serving analysis from cache for: {title[:40]}...")
+            # Update live community flags even if cached
+            cached_res.community_signals.scam_reports_count = community_flags
             return cached_res
         else:
             del _ANALYSIS_CACHE[cache_key]
@@ -395,7 +521,7 @@ def run_analysis(title: str, price: str, rating: Optional[str], seller: Optional
                     explanation=f"Review verification bypassed. Content source is verified official domain of {brand}."
                 ),
                 community_signals=CommunitySignalsInfo(
-                    scam_reports_count=0,
+                    scam_reports_count=community_flags,
                     verdict_impact="Official brand domain is whitelisted by community consensus."
                 ),
                 safer_alternatives=[]
@@ -413,32 +539,41 @@ def run_analysis(title: str, price: str, rating: Optional[str], seller: Optional
 
     # Fallback to mock if no keys are provided
     if not gemini_key and not openai_key:
-        result = analyze_product_with_mock(title, price, url)
+        result = analyze_product_with_mock(title, price, url, mrp, discount_percent, return_policy)
+        result.community_signals.scam_reports_count = community_flags
         _ANALYSIS_CACHE[cache_key] = (now, result)
         return result
         
     if provider == "openai" and openai_key:
         try:
-            result = analyze_product_with_openai(title, price, rating, seller, url, openai_key, reviews)
+            result = analyze_product_with_openai(title, price, rating, seller, url, openai_key, reviews, mrp, discount_percent, return_policy)
         except Exception as e:
             logger.error(f"OpenAI error: {e}. Falling back to Gemini/Mock.")
             
     # Default to Gemini if GEMINI_API_KEY is available
     if not result and gemini_key:
         try:
-            result = analyze_product_with_gemini(title, price, rating, seller, url, gemini_key, reviews)
+            result = analyze_product_with_gemini(title, price, rating, seller, url, gemini_key, reviews, mrp, discount_percent, return_policy)
         except Exception as e:
             import traceback
             logger.error(f"Gemini error: {e}. Traceback:\n{traceback.format_exc()}")
             
     if not result and openai_key:
         try:
-            result = analyze_product_with_openai(title, price, rating, seller, url, openai_key, reviews)
+            result = analyze_product_with_openai(title, price, rating, seller, url, openai_key, reviews, mrp, discount_percent, return_policy)
         except Exception as e:
             logger.error(f"OpenAI fallback error: {e}.")
 
     if not result:
-        result = analyze_product_with_mock(title, price, url)
+        result = analyze_product_with_mock(title, price, url, mrp, discount_percent, return_policy)
+
+    # Attach live community flags
+    result.community_signals.scam_reports_count = community_flags
+    if community_flags > 0:
+        result.community_signals.verdict_impact = f"{community_flags} shopper(s) have flagged this listing for review."
+        if community_flags >= 3 and result.score > 60:
+            result.score -= min(15, community_flags * 5)
+            result.cons.append(f"Flagged {community_flags} times by Vishwa AI community shoppers.")
 
     # Save to Cache
     _ANALYSIS_CACHE[cache_key] = (now, result)

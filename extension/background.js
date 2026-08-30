@@ -8,7 +8,7 @@ const DEFAULT_CANDIDATE_URLS = [
 
 let preferredBaseUrl = DEFAULT_CANDIDATE_URLS[0];
 
-// Resolves current list of candidate backend URLs (custom cloud URL first, then defaults)
+// Resolves current list of candidate backend URLs (local dev server checked first for instant response if running)
 async function getCandidateUrls() {
   try {
     const data = await chrome.storage.local.get(["vishwa_backend_url", "custom_backend_url"]);
@@ -17,6 +17,18 @@ async function getCandidateUrls() {
       return [customUrl, ...DEFAULT_CANDIDATE_URLS.filter(u => u !== customUrl)];
     }
   } catch (e) {}
+
+  // Fast check: if local server is active, prefer it for zero network latency (~2s response time)
+  try {
+    const controller = new AbortController();
+    const tId = setTimeout(() => controller.abort(), 400);
+    const localRes = await fetch("http://127.0.0.1:8000/", { signal: controller.signal, cache: "no-store" });
+    clearTimeout(tId);
+    if (localRes.ok) {
+      return ["http://127.0.0.1:8000", "http://localhost:8000", "https://vishwa-ai-backend.onrender.com"];
+    }
+  } catch (e) {}
+
   return DEFAULT_CANDIDATE_URLS;
 }
 
@@ -33,8 +45,32 @@ function setupKeepAlive() {
   }
 }
 
-chrome.runtime.onInstalled.addListener(() => {
+chrome.runtime.onInstalled.addListener(async (details) => {
   setupKeepAlive();
+  try {
+    if (chrome.runtime.setUninstallURL) {
+      chrome.runtime.setUninstallURL("https://vishwa-ai-backend.onrender.com/uninstall-feedback");
+    }
+
+    let { vishwa_install_id } = await chrome.storage.local.get("vishwa_install_id");
+    if (!vishwa_install_id) {
+      vishwa_install_id = "vishwa_" + Math.random().toString(36).substring(2, 10) + "_" + Date.now();
+      await chrome.storage.local.set({ vishwa_install_id });
+    }
+
+    fetch(`${preferredBaseUrl}/api/track-event`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        event_type: details.reason === "install" ? "install" : "update",
+        install_id: vishwa_install_id,
+        platform: navigator.userAgentData?.platform || navigator.platform || "Desktop",
+        timestamp: Date.now() / 1000
+      })
+    }).catch(() => {});
+  } catch (e) {
+    console.warn("Vishwa AI: Could not register install telemetry:", e);
+  }
 });
 
 chrome.runtime.onStartup.addListener(() => {
@@ -242,6 +278,18 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     }
     sendResponse({ success: false, error: "No tabId provided" });
     return false;
+  }
+
+  if (message.action === "report_listing") {
+    fetch(`${preferredBaseUrl}/api/report-listing`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(message.data)
+    })
+      .then(res => res.json())
+      .then(data => sendResponse({ success: true, data }))
+      .catch(err => sendResponse({ success: false, error: err.message }));
+    return true; // Keep port open for async response
   }
 
   return false;

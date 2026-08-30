@@ -6,9 +6,36 @@ class ProductAnalysisRequest(BaseModel):
     url: str = Field(..., description="The URL of the e-commerce product page")
     title: str = Field(..., description="The product title")
     price: str = Field(..., description="The product price as displayed")
+    mrp: Optional[str] = Field(None, description="Original list price or MRP before discount")
+    discount_percent: Optional[str] = Field(None, description="Claimed discount percentage (e.g. '80% off')")
+    return_policy: Optional[str] = Field(None, description="Scraped return or replacement policy")
     rating: Optional[str] = Field(None, description="The product rating and reviews count (if available)")
     seller: Optional[str] = Field(None, description="The seller name (if available)")
     reviews: Optional[List[str]] = Field(None, description="Recent review texts scraped from the page (if available)")
+
+class EventTrackRequest(BaseModel):
+    event_type: str = Field(..., description="Type of event: 'install', 'uninstall', 'scan', 'share', 'badge_click'")
+    install_id: Optional[str] = Field(None, description="Anonymous installation UUID")
+    platform: Optional[str] = Field(None, description="Browser or OS platform (e.g. Chrome, Edge, Brave, Kiwi)")
+    domain: Optional[str] = Field(None, description="Domain visited (e.g. amazon.in, flipkart.com)")
+    score: Optional[int] = Field(None, description="Trust score if event is scan")
+    timestamp: Optional[float] = Field(None, description="Client Unix timestamp in seconds")
+
+class ListingReportRequest(BaseModel):
+    url: str = Field(..., description="Product page URL reported")
+    title: str = Field(..., description="Product title")
+    seller: Optional[str] = Field(None, description="Seller or brand name")
+    reason: str = Field(..., description="Reason for report: 'Counterfeit / Replica', 'Fake Reviews', 'Refused Return', 'Wrong / Empty Box', 'Misleading Price'")
+    comments: Optional[str] = Field(None, description="Optional user comments or details")
+    install_id: Optional[str] = Field(None, description="Anonymous installation ID")
+
+class WebScanRequest(BaseModel):
+    url: str = Field(..., description="Amazon, Flipkart, or e-commerce URL to audit via web")
+
+class GenericMessageResponse(BaseModel):
+    success: bool = True
+    message: str
+    data: Optional[dict] = None
 
 
 class SellerTrustInfo(BaseModel):
@@ -37,6 +64,7 @@ class SaferAlternativeInfo(BaseModel):
     reason: str = Field(default="Direct official source.", description="Why this alternative is safer/better")
 
 class ProductAnalysisResponse(BaseModel):
+    title: Optional[str] = Field(default="", description="The product title evaluated")
     score: int = Field(default=85, description="Overall Trust Score from 0 to 100")
     verdict: str = Field(default="Recommended", description="Short verdict, e.g., 'Highly Recommended', 'Recommended', 'Proceed with Caution', or 'Avoid'")
     trust_level: str = Field(default="Safe", description="Unified category: 'Safe', 'Caution', or 'Risky'")
