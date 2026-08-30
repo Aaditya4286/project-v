@@ -151,6 +151,9 @@ async def root():
             <a href="/support">Support &amp; Feedback</a> • 
             <a href="https://chromewebstore.google.com/detail/vishwa-ai-ai-shopping-co/foknoalhhalbldmilnjphkpolaibpgkd" target="_blank">Chrome Web Store</a>
         </p>
+        <p style="margin-top: 8px; font-size: 12px; color: #6b7280;">
+            Vishwa AI is reader-supported. When you purchase safer alternatives through our links, we may earn an affiliate commission at no extra cost to you.
+        </p>
     </footer>
 
     <script>

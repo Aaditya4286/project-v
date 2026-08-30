@@ -1275,9 +1275,10 @@ function injectResultCard(data) {
         <button id="vishwa-report-btn" class="vishwa-ai-action-btn" type="button">🚩 Report Listing</button>
       </div>
 
-      <!-- Subtle Footer Note -->
-      <div style="text-align: center !important; padding: 4px 0 !important; font-size: 9px !important; color: #6b7280 !important; font-family: 'Outfit', sans-serif !important;">
-        Vishwa AI • Real-time Shopping Protection Engine
+      <!-- Subtle Footer Note with Affiliate Disclosure -->
+      <div style="text-align: center !important; padding: 4px 0 !important; font-size: 8.5px !important; color: #6b7280 !important; font-family: 'Outfit', sans-serif !important; line-height: 1.4 !important;">
+        Vishwa AI • Real-time Shopping Protection Engine<br/>
+        <span style="font-size: 7.5px !important; color: #4b5563 !important;">Reader-supported. Safer alternative links may earn an affiliate commission at no extra cost to you.</span>
       </div>
 
     </div>
