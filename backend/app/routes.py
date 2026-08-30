@@ -3,6 +3,7 @@ import traceback
 import urllib.request
 import urllib.parse
 import re
+from typing import Optional
 from fastapi import APIRouter, HTTPException
 from app.models import (
     ProductAnalysisRequest, 
@@ -10,7 +11,9 @@ from app.models import (
     EventTrackRequest, 
     ListingReportRequest, 
     WebScanRequest, 
-    GenericMessageResponse
+    GenericMessageResponse,
+    PriceAlertRequest,
+    PriceHistorySummary
 )
 from app.ai import (
     run_analysis, 
@@ -18,13 +21,22 @@ from app.ai import (
     record_listing_report, 
     get_analytics_summary
 )
+from app.db import (
+    record_price_point,
+    get_price_history_summary,
+    save_price_alert,
+    save_scam_report,
+    get_scam_flags_count,
+    save_telemetry_event,
+    get_db_analytics_summary
+)
 
 router = APIRouter()
 
 @router.post("/analyze-product", response_model=ProductAnalysisResponse)
 async def analyze_product(request: ProductAnalysisRequest):
     try:
-        # Offload synchronous AI network calls to threadpool
+        # 1. Offload synchronous AI network calls to threadpool
         response = await asyncio.to_thread(
             run_analysis,
             title=request.title,
@@ -37,15 +49,74 @@ async def analyze_product(request: ProductAnalysisRequest):
             discount_percent=request.discount_percent,
             return_policy=request.return_policy
         )
+
+        # 2. Record price snapshot in persistent database
+        store = "Amazon" if "amazon" in request.url.lower() else ("Flipkart" if "flipkart" in request.url.lower() else "Marketplace")
+        await asyncio.to_thread(
+            record_price_point,
+            url=request.url,
+            title=request.title,
+            price_display=request.price,
+            mrp_display=request.mrp,
+            store=store
+        )
+
+        # 3. Attach recorded historical price stats to response
+        price_stats = await asyncio.to_thread(get_price_history_summary, request.url, request.price)
+        response.price_history = PriceHistorySummary(**price_stats)
+
+        # 4. Attach persistent scam flags count
+        db_flags = await asyncio.to_thread(get_scam_flags_count, request.url)
+        if db_flags > 0:
+            response.community_signals.scam_reports_count = max(response.community_signals.scam_reports_count, db_flags)
+            response.community_signals.verdict_impact = f"{response.community_signals.scam_reports_count} verified scam reports on file for this listing."
+
+        # 5. Log scan telemetry event to DB
+        save_telemetry_event({
+            "event_type": "scan",
+            "domain": store,
+            "score": response.score
+        })
+
         return response
     except Exception as e:
         traceback.print_exc()
         raise HTTPException(status_code=500, detail=str(e))
 
+@router.post("/price-alert", response_model=GenericMessageResponse)
+async def create_price_alert(request: PriceAlertRequest):
+    """Subscribes a shopper's email to price drop alerts for a product."""
+    try:
+        res = await asyncio.to_thread(
+            save_price_alert,
+            email=request.email,
+            url=request.url,
+            title=request.title or "Tracked Product",
+            target_price=request.target_price,
+            current_price_display=request.current_price or ""
+        )
+        return GenericMessageResponse(
+            success=True,
+            message=res["message"],
+            data={"alert_id": res.get("alert_id")}
+        )
+    except Exception as e:
+        return GenericMessageResponse(success=False, message=str(e))
+
+@router.get("/price-history")
+async def get_price_history(url: str, current_price: Optional[str] = None):
+    """Fetches price trajectory and stats for a given product URL."""
+    try:
+        return await asyncio.to_thread(get_price_history_summary, url, current_price)
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
 @router.post("/track-event", response_model=GenericMessageResponse)
 async def track_event(event: EventTrackRequest):
     try:
-        record_event(event.model_dump())
+        event_dict = event.model_dump()
+        record_event(event_dict)
+        save_telemetry_event(event_dict)
         return GenericMessageResponse(success=True, message=f"Event '{event.event_type}' logged successfully.")
     except Exception as e:
         return GenericMessageResponse(success=False, message=str(e))
@@ -53,19 +124,21 @@ async def track_event(event: EventTrackRequest):
 @router.post("/report-listing", response_model=GenericMessageResponse)
 async def report_listing(report: ListingReportRequest):
     try:
-        total_flags = record_listing_report(report.model_dump())
-        # Also log as telemetry event
-        record_event({
+        report_dict = report.model_dump()
+        record_listing_report(report_dict)
+        db_flags = save_scam_report(report_dict)
+        
+        # Log telemetry
+        save_telemetry_event({
             "event_type": "listing_reported",
-            "url": report.url,
-            "seller": report.seller,
-            "reason": report.reason,
+            "domain": report.url,
             "install_id": report.install_id
         })
+        
         return GenericMessageResponse(
             success=True, 
             message="Listing report submitted. Community flag count updated.",
-            data={"total_flags": total_flags}
+            data={"total_flags": db_flags}
         )
     except Exception as e:
         return GenericMessageResponse(success=False, message=str(e))
@@ -126,5 +199,4 @@ async def web_scan(request: WebScanRequest):
 
 @router.get("/analytics")
 async def get_analytics():
-    return get_analytics_summary()
-
+    return get_db_analytics_summary()

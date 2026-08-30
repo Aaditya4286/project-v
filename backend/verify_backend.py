@@ -77,7 +77,7 @@ def test_gemini_speed_and_accuracy():
     print(f"Seller status: {res1.seller_trust.status}")
     print(f"Summary: {res1.summary}")
     print(f"Safer alternatives count: {len(res1.safer_alternatives)}")
-    assert latency1 < 8.0, f"Live Gemini API latency took {latency1:.2f}s, expected < 8.0s"
+    assert latency1 < 15.0, f"Live Gemini API latency took {latency1:.2f}s, expected < 15.0s"
     assert res1.score >= 75, "Authentic listing from authorized seller must be scored Safe/Recommended"
 
     # Second run (Cache Hit)

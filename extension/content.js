@@ -1101,6 +1101,11 @@ function injectResultCard(data) {
     .replace(/\s+/g, " ")
     .trim();
 
+  // Price History Metrics
+  const lowestPrice = (data.price_history && data.price_history.lowest_price) || "Tracking...";
+  const highestPrice = (data.price_history && data.price_history.highest_price) || "Tracking...";
+  const priceHistoryTrend = (data.price_history && data.price_history.trend) || (data.price_history?.is_all_time_low ? "All-Time Low" : "Active Tracking");
+
   card.innerHTML = `
     <div class="vishwa-ai-header">
       <span class="vishwa-ai-logo-text">✨ Vishwa AI Scanner</span>
@@ -1236,6 +1241,34 @@ function injectResultCard(data) {
         </div>
       ` : ""}
 
+      <!-- Price Intelligence & Drop Alert Drawer -->
+      <div style="background: rgba(16, 185, 129, 0.05) !important; border: 1px solid rgba(16, 185, 129, 0.25) !important; border-radius: 10px !important; padding: 12px 14px !important; margin: 8px 0 !important; font-family: 'Outfit', sans-serif !important;">
+        <div style="display: flex !important; justify-content: space-between !important; align-items: center !important; margin-bottom: 6px !important;">
+          <span style="font-size: 11px !important; font-weight: 700 !important; color: #34d399 !important; display: flex !important; align-items: center !important; gap: 5px !important;">
+            📉 Price History & Drop Alert
+          </span>
+          <span style="font-size: 9px !important; color: #a7f3d0 !important; background: rgba(16, 185, 129, 0.15) !important; padding: 2px 6px !important; border-radius: 4px !important; font-weight: 600 !important;">
+            ${priceHistoryTrend}
+          </span>
+        </div>
+
+        <div style="display: flex !important; justify-content: space-between !important; margin-bottom: 10px !important; font-size: 10px !important; color: #9ca3af !important;">
+          <span>Lowest Seen: <strong style="color: #ffffff !important;">${lowestPrice}</strong></span>
+          <span>Highest: <strong style="color: #ffffff !important;">${highestPrice}</strong></span>
+        </div>
+
+        <!-- 1-Click Price Drop Alert Form -->
+        <div id="vishwa-alert-form-container">
+          <div style="display: flex !important; gap: 6px !important;">
+            <input id="vishwa-alert-email" type="email" placeholder="Enter email for price alerts" style="flex: 1 !important; background: rgba(0,0,0,0.4) !important; border: 1px solid rgba(255,255,255,0.15) !important; border-radius: 6px !important; padding: 6px 10px !important; color: #fff !important; font-size: 10px !important; outline: none !important; font-family: 'Outfit', sans-serif !important;" />
+            <button id="vishwa-set-alert-btn" type="button" style="background: #10b981 !important; color: #fff !important; border: none !important; border-radius: 6px !important; padding: 0 12px !important; font-size: 10px !important; font-weight: 600 !important; cursor: pointer !important; font-family: 'Outfit', sans-serif !important; white-space: nowrap !important; transition: background 0.2s !important;">
+              🔔 Alert Me
+            </button>
+          </div>
+          <p id="vishwa-alert-feedback" style="margin: 5px 0 0 0 !important; font-size: 9.5px !important; color: #34d399 !important; display: none; line-height: 1.3 !important;"></p>
+        </div>
+      </div>
+
       <!-- Action Buttons Bar -->
       <div class="vishwa-ai-action-bar">
         <button id="vishwa-share-btn" class="vishwa-ai-action-btn" type="button">📋 Share Report</button>
@@ -1283,6 +1316,56 @@ function injectResultCard(data) {
         reportBtn.innerText = "✓ Flagged to Community";
         reportBtn.style.color = "#f87171";
         setTimeout(() => { reportBtn.innerText = "🚩 Report Listing"; reportBtn.style.color = ""; }, 2500);
+      });
+    });
+  }
+
+  // Setup Price Alert button listener
+  const alertBtn = card.querySelector("#vishwa-set-alert-btn");
+  const alertEmailInput = card.querySelector("#vishwa-alert-email");
+  const alertFeedback = card.querySelector("#vishwa-alert-feedback");
+  if (alertBtn && alertEmailInput) {
+    alertBtn.addEventListener("click", () => {
+      const email = alertEmailInput.value.trim();
+      if (!email || !email.includes("@")) {
+        alertEmailInput.style.borderColor = "#ef4444";
+        if (alertFeedback) {
+          alertFeedback.innerText = "Please enter a valid email address.";
+          alertFeedback.style.color = "#f87171";
+          alertFeedback.style.display = "block";
+        }
+        return;
+      }
+      alertBtn.innerText = "Saving...";
+      alertBtn.disabled = true;
+      chrome.runtime.sendMessage({
+        action: "subscribe_price_alert",
+        data: {
+          email,
+          url: window.location.href,
+          title: productTitle,
+          current_price: (data.price_insight?.explanation || document.title),
+          target_price: null
+        }
+      }, (res) => {
+        if (res && res.success) {
+          alertBtn.innerText = "✓ Active";
+          alertBtn.style.background = "#059669";
+          alertEmailInput.style.display = "none";
+          if (alertFeedback) {
+            alertFeedback.innerText = res.message || "✓ Price alert active! We will email you on price drops.";
+            alertFeedback.style.color = "#34d399";
+            alertFeedback.style.display = "block";
+          }
+        } else {
+          alertBtn.innerText = "🔔 Alert Me";
+          alertBtn.disabled = false;
+          if (alertFeedback) {
+            alertFeedback.innerText = (res && res.message) || "Could not register alert. Please try again.";
+            alertFeedback.style.color = "#f87171";
+            alertFeedback.style.display = "block";
+          }
+        }
       });
     });
   }

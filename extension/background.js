@@ -292,6 +292,18 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return true; // Keep port open for async response
   }
 
+  if (message.action === "subscribe_price_alert") {
+    fetch(`${preferredBaseUrl}/api/price-alert`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(message.data)
+    })
+      .then(res => res.json())
+      .then(data => sendResponse(data))
+      .catch(err => sendResponse({ success: false, message: err.message }));
+    return true; // Keep port open for async response
+  }
+
   return false;
 });
 

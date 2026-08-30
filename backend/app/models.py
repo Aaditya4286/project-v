@@ -32,6 +32,21 @@ class ListingReportRequest(BaseModel):
 class WebScanRequest(BaseModel):
     url: str = Field(..., description="Amazon, Flipkart, or e-commerce URL to audit via web")
 
+class PriceAlertRequest(BaseModel):
+    email: str = Field(..., description="User email for price drop notifications")
+    url: str = Field(..., description="Product page URL to track")
+    title: Optional[str] = Field("", description="Product title")
+    target_price: Optional[float] = Field(None, description="Price threshold to trigger alert")
+    current_price: Optional[str] = Field("", description="Current price string when alert was set")
+
+class PriceHistorySummary(BaseModel):
+    lowest_price: str = Field("N/A", description="Lowest price recorded in database")
+    highest_price: str = Field("N/A", description="Highest price recorded in database")
+    average_price: str = Field("N/A", description="Average price recorded in database")
+    data_points_count: int = Field(0, description="Total price snapshots recorded")
+    trend: str = Field("Stable", description="Pricing trend: 'Price Dropped Recently', 'Price Inflated Recently', 'Stable'")
+    is_all_time_low: bool = Field(False, description="True if current price is at or below historical lowest")
+
 class GenericMessageResponse(BaseModel):
     success: bool = True
     message: str
@@ -84,3 +99,4 @@ class ProductAnalysisResponse(BaseModel):
     review_analysis: ReviewAnalysisInfo = Field(default_factory=ReviewAnalysisInfo, description="Review authenticity intelligence details")
     community_signals: CommunitySignalsInfo = Field(default_factory=CommunitySignalsInfo, description="User community signals details")
     safer_alternatives: List[SaferAlternativeInfo] = Field(default_factory=list, description="Suggested safer alternatives")
+    price_history: Optional[PriceHistorySummary] = Field(default=None, description="Recorded historical price metrics")

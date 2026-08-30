@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Vishwa AI - AI Shopping Co-Pilot",
   "short_name": "Vishwa AI",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "AI shopping co-pilot that evaluates seller legitimacy, review authenticity, and price fairness across e-commerce stores.",
   "icons": {
     "16": "icons/icon16.png",
