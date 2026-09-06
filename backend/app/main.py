@@ -52,8 +52,11 @@ async def root():
         h1 { font-size: 46px; font-weight: 700; line-height: 1.2; margin-bottom: 16px; letter-spacing: -0.5px; }
         .gradient-text { background: linear-gradient(135deg, #ffffff 0%, #c084fc 50%, #818cf8 100%); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
         .subtext { font-size: 18px; color: #9ca3af; max-width: 650px; margin: 0 auto 32px; }
-        .cta-btn { display: inline-block; background: linear-gradient(135deg, #a855f7, #6366f1); color: #ffffff; text-decoration: none; padding: 14px 28px; border-radius: 12px; font-weight: 600; font-size: 16px; box-shadow: 0 10px 25px rgba(168, 85, 247, 0.4); transition: transform 0.2s, box-shadow 0.2s; }
-        .cta-btn:hover { transform: translateY(-2px); box-shadow: 0 12px 30px rgba(168, 85, 247, 0.6); }
+        .cta-group { display: flex; gap: 14px; justify-content: center; align-items: center; flex-wrap: wrap; margin: 0 auto 32px; }
+        .cta-btn { display: inline-flex; align-items: center; gap: 8px; background: linear-gradient(135deg, #a855f7, #6366f1); color: #ffffff; text-decoration: none; padding: 14px 24px; border-radius: 12px; font-weight: 600; font-size: 15px; box-shadow: 0 10px 25px rgba(168, 85, 247, 0.35); transition: transform 0.2s, box-shadow 0.2s; }
+        .cta-btn:hover { transform: translateY(-2px); box-shadow: 0 12px 30px rgba(168, 85, 247, 0.55); }
+        .cta-btn-edge { display: inline-flex; align-items: center; gap: 8px; background: linear-gradient(135deg, #0284c7, #0ea5e9); color: #ffffff; text-decoration: none; padding: 14px 24px; border-radius: 12px; font-weight: 600; font-size: 15px; box-shadow: 0 10px 25px rgba(14, 165, 233, 0.35); transition: transform 0.2s, box-shadow 0.2s; }
+        .cta-btn-edge:hover { transform: translateY(-2px); box-shadow: 0 12px 30px rgba(14, 165, 233, 0.55); }
         .scanner-card { max-width: 780px; margin: 40px auto; background: rgba(21, 24, 35, 0.8); border: 1px solid rgba(255, 255, 255, 0.1); border-radius: 20px; padding: 32px; backdrop-filter: blur(12px); box-shadow: 0 20px 40px rgba(0,0,0,0.5); }
         .scanner-title { font-size: 18px; font-weight: 600; margin-bottom: 8px; display: flex; align-items: center; gap: 8px; }
         .scanner-desc { font-size: 14px; color: #9ca3af; margin-bottom: 20px; }
@@ -88,10 +91,17 @@ async def root():
     </div>
 
     <div class="hero">
-        <div class="badge">● Cloud Engine Live (v1.0.1) • Official Chrome Store Verified</div>
+        <div class="badge">● Cloud Engine Live • Verified on Chrome &amp; Microsoft Edge Stores</div>
         <h1>Stop Shopping Blindly.<br><span class="gradient-text">Audit Sellers, Prices &amp; Fake Reviews.</span></h1>
         <p class="subtext">Your intelligent e-commerce co-pilot that flags shady marketplace merchants, detects artificial discounts, and audits review legitimacy across Amazon, Flipkart, and Myntra.</p>
-        <a class="cta-btn" href="https://chromewebstore.google.com/detail/vishwa-ai-ai-shopping-co/foknoalhhalbldmilnjphkpolaibpgkd" target="_blank">Add to Chrome — It's Free</a>
+        <div class="cta-group">
+            <a class="cta-btn" href="https://chromewebstore.google.com/detail/vishwa-ai-ai-shopping-co/foknoalhhalbldmilnjphkpolaibpgkd" target="_blank">
+                <span>🧩 Add to Chrome</span>
+            </a>
+            <a class="cta-btn-edge" href="https://microsoftedge.microsoft.com/addons/detail/vishwa-ai-ai-shopping-co/mniegbgoemlbfgikamjkhefkjciokenk" target="_blank">
+                <span>🌊 Add to Microsoft Edge</span>
+            </a>
+        </div>
     </div>
 
     <div class="scanner-card" id="scanner">
@@ -149,7 +159,8 @@ async def root():
         <p style="margin-top: 8px;">
             <a href="/privacy">Privacy Policy</a> • 
             <a href="/support">Support &amp; Feedback</a> • 
-            <a href="https://chromewebstore.google.com/detail/vishwa-ai-ai-shopping-co/foknoalhhalbldmilnjphkpolaibpgkd" target="_blank">Chrome Web Store</a>
+            <a href="https://chromewebstore.google.com/detail/vishwa-ai-ai-shopping-co/foknoalhhalbldmilnjphkpolaibpgkd" target="_blank">Chrome Web Store</a> • 
+            <a href="https://microsoftedge.microsoft.com/addons/detail/vishwa-ai-ai-shopping-co/mniegbgoemlbfgikamjkhefkjciokenk" target="_blank">Microsoft Edge Add-ons</a>
         </p>
         <p style="margin-top: 8px; font-size: 12px; color: #6b7280;">
             Vishwa AI is reader-supported. When you purchase safer alternatives through our links, we may earn an affiliate commission at no extra cost to you.
