@@ -257,7 +257,19 @@ async def uninstall_feedback():
 @app.get("/admin", response_class=HTMLResponse)
 async def admin_dashboard():
     from app.ai import get_analytics_summary
-    stats = get_analytics_summary()
+    from app.db import get_db_analytics_summary
+    
+    mem_stats = get_analytics_summary()
+    db_stats = get_db_analytics_summary()
+
+    total_scans = max(mem_stats.get("total_scans", 0), db_stats.get("total_scans", 0))
+    total_installs = max(mem_stats.get("total_installs", 0), db_stats.get("total_installs", 0))
+    total_reports = max(mem_stats.get("total_reports", 0), db_stats.get("total_reports", 0))
+    total_events = max(mem_stats.get("total_events", 0), db_stats.get("total_events", 0))
+    total_alerts = db_stats.get("total_alerts", 0)
+    total_price_points = db_stats.get("total_price_points", 0)
+    recent_reports = db_stats.get("recent_reports", []) or mem_stats.get("recent_reports", [])
+
     return f"""<!DOCTYPE html>
 <html>
 <head>
@@ -266,7 +278,7 @@ async def admin_dashboard():
     <style>
         body {{ font-family: -apple-system, sans-serif; background: #0b0d13; color: #f3f4f6; padding: 40px 20px; line-height: 1.6; max-width: 1000px; margin: auto; }}
         h1 {{ font-size: 26px; margin-bottom: 20px; }}
-        .grid {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 16px; margin-bottom: 30px; }}
+        .grid {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 16px; margin-bottom: 30px; }}
         .stat-card {{ background: #131622; border: 1px solid rgba(255,255,255,0.08); padding: 20px; border-radius: 12px; text-align: center; }}
         .stat-num {{ font-size: 32px; font-weight: 700; color: #c084fc; margin-top: 8px; }}
         .table-box {{ background: #131622; border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; padding: 20px; margin-bottom: 24px; }}
@@ -275,13 +287,15 @@ async def admin_dashboard():
 <body>
     <h1>📊 Vishwa AI Executive Telemetry Dashboard</h1>
     <div class="grid">
-        <div class="stat-card"><div>Total Installs</div><div class="stat-num">{stats.get("total_installs", 0)}</div></div>
-        <div class="stat-card"><div>Total Scans</div><div class="stat-num">{stats.get("total_scans", 0)}</div></div>
-        <div class="stat-card"><div>Community Reports</div><div class="stat-num">{stats.get("total_reports", 0)}</div></div>
-        <div class="stat-card"><div>Total Logged Events</div><div class="stat-num">{stats.get("total_events", 0)}</div></div>
+        <div class="stat-card"><div>Total Installs</div><div class="stat-num">{total_installs}</div></div>
+        <div class="stat-card"><div>Total Scans</div><div class="stat-num">{total_scans}</div></div>
+        <div class="stat-card"><div>Price Drop Alerts</div><div class="stat-num">{total_alerts}</div></div>
+        <div class="stat-card"><div>Price Points Logged</div><div class="stat-num">{total_price_points}</div></div>
+        <div class="stat-card"><div>Community Reports</div><div class="stat-num">{total_reports}</div></div>
+        <div class="stat-card"><div>Total Events</div><div class="stat-num">{total_events}</div></div>
     </div>
     <div class="table-box">
-        <h3>🚨 Recent Community Scam Reports ({len(stats.get("recent_reports", []))})</h3>
+        <h3>🚨 Recent Community Scam Reports ({len(recent_reports)})</h3>
         <p style="font-size: 13px; color: #9ca3af; margin-top: 6px;">Reports submitted by shoppers using the 'Flag Listing' button.</p>
     </div>
 </body>

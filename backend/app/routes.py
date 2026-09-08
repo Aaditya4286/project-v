@@ -192,6 +192,20 @@ async def web_scan(request: WebScanRequest):
             seller=seller,
             url=url
         )
+
+        # Log scan telemetry to DB and memory
+        store = "Amazon" if "amazon" in url.lower() else ("Flipkart" if "flipkart" in url.lower() else "Web Scanner")
+        save_telemetry_event({
+            "event_type": "scan",
+            "domain": store,
+            "score": response.score
+        })
+        record_event({
+            "event_type": "scan",
+            "domain": store,
+            "score": response.score
+        })
+
         return response
     except Exception as e:
         traceback.print_exc()
